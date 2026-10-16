@@ -40,6 +40,10 @@ last_gps_lat = None
 last_gps_lon = None
 last_gps_time = None
 
+# Recent speeds for the LCD pace average: (gps_time, speed_ms), one per fix.
+SPEED_HISTORY_S = 10  # longest window speed_average_ms() can average over
+speed_history = []
+
 
 # ---------------------------------------------------------------------------
 # NMEA coordinate / float parsing
@@ -243,6 +247,10 @@ def update_gps_state(sentence):
             gps_speed_ms = speed_knots * 0.514444
             speed_update_count += 1
             last_speed_update_ms = utime.ticks_ms()
+            # Only RMC feeds the history: VTG repeats the same fix's speed,
+            # and would count every fix twice.
+            if parts[2] == "A" and gps_time is not None:
+                record_speed(gps_time, gps_speed_ms)
 
     elif message_type == "GSV" and len(parts) >= 4:
         # GSV field 3 is satellites in VIEW, a different quantity from GGA's
@@ -358,6 +366,42 @@ def sync_distance_baseline():
     last_gps_lat = gps_lat
     last_gps_lon = gps_lon
     last_gps_time = gps_time
+
+
+# ---------------------------------------------------------------------------
+# Speed averaging
+# ---------------------------------------------------------------------------
+
+def record_speed(fix_time, speed_ms):
+    if speed_history:
+        last_time = speed_history[-1][0]
+        if fix_time == last_time:
+            return
+        if fix_time < last_time:
+            # Midnight rollover or a receiver restart: the old times no
+            # longer compare with the new ones.
+            speed_history.clear()
+    speed_history.append((fix_time, speed_ms))
+    while speed_history[0][0] <= fix_time - SPEED_HISTORY_S:
+        speed_history.pop(0)
+
+
+def speed_average_ms(window_s):
+    """Mean speed of the fixes in the last window_s seconds, or None.
+
+    The window ends at the newest fix, not at the current time, so fixes
+    from before a gap in the fix are never mixed with the ones after it.
+    """
+    if not speed_history:
+        return None
+    oldest = speed_history[-1][0] - window_s
+    total = 0.0
+    count = 0
+    for fix_time, speed_ms in speed_history:
+        if fix_time > oldest:
+            total += speed_ms
+            count += 1
+    return total / count
 
 
 # ---------------------------------------------------------------------------

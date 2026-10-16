@@ -54,6 +54,17 @@ GYRO_MAX_SPM = 50
 # Below this the boat is drifting on the current or manoeuvring, not rowing.
 MIN_ROWING_SPEED_MS = 1.0
 
+# The LCD pace averages the GPS speed over the last PACE_AVG_STROKES strokes,
+# converted to seconds at the current SPM and sliding with every fix, so a
+# change in speed is fully shown 2 strokes later at any rate (4 s at 30 SPM,
+# 6 s at 20). The 1 s GPS speed jumps by ~0.33 m/s even at a steady pace, and
+# in logs 004/005 the accelerometer saw almost none of those jumps, so they
+# are mostly receiver error rather than real changes in boat speed.
+PACE_AVG_STROKES = 2
+PACE_AVG_MIN_S = 3
+PACE_AVG_MAX_S = 8      # must not exceed gps.SPEED_HISTORY_S
+PACE_AVG_DEFAULT_S = 5  # while SPM is unknown
+
 ACCEL_LOG_INTERVAL_MS = 10       # 100 Hz
 GPS_LOG_INTERVAL_MS = 1000       # 1 Hz
 DISTANCE_UPDATE_INTERVAL_MS = 1000
@@ -108,12 +119,18 @@ def get_adaptive_threshold():
     return 1.0
 
 
-def rowing_speed_ms(has_gps_fix):
-    """GPS speed while rowing; None with no fix or below MIN_ROWING_SPEED_MS."""
-    speed_ms = gps.gps_speed_ms if has_gps_fix else None
+def rowing_speed_ms(speed_ms):
+    """speed_ms, or None when it's unknown or too slow to be rowing."""
     if speed_ms is None or speed_ms < MIN_ROWING_SPEED_MS:
         return None
     return speed_ms
+
+
+def pace_window_s():
+    spm = get_spm()
+    if spm <= 0:
+        return PACE_AVG_DEFAULT_S
+    return min(PACE_AVG_MAX_S, max(PACE_AVG_MIN_S, round(PACE_AVG_STROKES * 60.0 / spm)))
 
 
 # ---------------------------------------------------------------------------
@@ -323,7 +340,6 @@ while True:
 
     now_ms = utime.ticks_ms()
     has_gps_fix = gps.gps_fix and gps.gps_lat is not None and gps.gps_lon is not None
-    speed_ms = rowing_speed_ms(has_gps_fix)
 
     if logging_started and utime.ticks_diff(now_ms, last_storage_check_ms) >= 1000:
         last_storage_check_ms = now_ms
@@ -401,7 +417,7 @@ while True:
     # and 005 it dipped below 1 m/s on only 5 of ~7700 seconds of steady
     # rowing, so the dips within a stroke don't cost any real distance.
     if has_gps_fix:
-        gps.calculate_distance_traveled(speed_ms is not None)
+        gps.calculate_distance_traveled(rowing_speed_ms(gps.gps_speed_ms) is not None)
 
     # Write GPS to SD at 1Hz
     if logger.events_log_file:
@@ -423,6 +439,7 @@ while True:
     # LCD
     if lcd and utime.ticks_diff(now_ms, last_lcd_ms) >= LCD_INTERVAL_MS:
         last_lcd_ms = now_ms
+        pace_speed_ms = rowing_speed_ms(gps.speed_average_ms(pace_window_s())) if has_gps_fix else None
         try:
             # Status values are kept to two letters: the row is exactly 20
             # characters with all three, so "FIX"/"FAIL" pushed the GPS
@@ -432,7 +449,7 @@ while True:
             lcd.move_to(0, 1)
             lcd.putstr(display.fit_line("%s DIST:%.0fm" % (display.format_spm(get_spm()), gps.total_distance_m or 0)))
             lcd.move_to(0, 2)
-            lcd.putstr(display.fit_line(display.format_pace(speed_ms)))
+            lcd.putstr(display.fit_line(display.format_pace(pace_speed_ms)))
             lcd.move_to(0, 3)
             lcd.putstr(display.fit_line(display.format_uptime(utime.ticks_diff(now_ms, run_start_ms))))
         except OSError as e:
