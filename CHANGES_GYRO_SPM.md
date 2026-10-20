@@ -92,8 +92,10 @@ all of that.
    height (`big_peak_level` / `small_peak_level`), threshold set at
    `small + 0.25*(big - small)`. This adapts to the session instead of
    using one fixed cutoff, since raw amplitude differs log to log.
-6. A **big** peak is a catch: SPM computed from a rolling average (up to 5)
-   of catch-to-catch intervals, bounded by `min_spm`/`max_spm`.
+6. A **big** peak is a catch: SPM computed from the median of the last 3
+   catch-to-catch intervals, bounded by `min_spm`/`max_spm`. (It was the
+   mean of the last 5 until Oct 2026. The median shows a standing start's
+   rate ~5 s sooner, and one wrong catch can't move it.)
 
 ## Validation methodology (do this again if you change the algorithm)
 

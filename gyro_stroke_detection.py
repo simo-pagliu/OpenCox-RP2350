@@ -47,6 +47,14 @@ Design notes:
 """
 
 
+def _median(values):
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
 class PicoGyroSpmDetector:
     """Detect stroke catches from gyro_x peaks and compute SPM from their period."""
 
@@ -60,7 +68,7 @@ class PicoGyroSpmDetector:
         smoothing_alpha=0.2,        # per-stage; 4 cascaded stages ~= a steep few-Hz low-pass at 100 Hz
         min_prominence=25.0,        # deg/s; floor below which a peak is noise, not a stroke feature
         min_peak_distance_ms=600,   # two real gyro_x peaks (catch or the smaller mid-cycle one) are never closer than this
-        rolling_window=5,
+        rolling_window=3,           # SPM from the median of the last 3 intervals, see _handle_catch
     ):
         self.min_spm = min_spm
         self.max_spm = max_spm
@@ -202,8 +210,12 @@ class PicoGyroSpmDetector:
         self.stroke_intervals.append(interval_ms)
         if len(self.stroke_intervals) > self.rolling_window:
             self.stroke_intervals.pop(0)
-        avg_interval = sum(self.stroke_intervals) / len(self.stroke_intervals)
-        spm = int(round(60000.0 / avg_interval))
+        # Median of the last 3, not the mean of the last 5: on the log003
+        # standing start it showed the real 38 SPM at 7.5 s instead of
+        # 12.2 s, and a single wrong catch can't move it. In steady rowing
+        # it is about as calm (3+ SPM jumps on 1.2-1.9% of strokes, vs
+        # 1.0-1.3%).
+        spm = int(round(60000.0 / _median(self.stroke_intervals)))
         self.current_spm = max(self.min_spm, min(self.max_spm, spm))
 
     def get_spm(self):
