@@ -419,7 +419,7 @@ excuse it.
 - Mounting and antenna placement wait for a proper enclosure. They are noted
   in the README under Future development.
 
-**To implement, in this order (nothing started yet):**
+**Implemented on `dev` (20/10), not yet tested on the water:** 5 Hz in `cb534ff`, the IMU fix in `a2c59a4`, the SPM median in `3aec041`.
 
 1. **5 Hz GPS** (Option B):
    - Navigation rate 200 ms. RMC on every fix, GGA once a second, GSV every
@@ -458,9 +458,9 @@ for 5 Hz (Option A: long at low rate, short at high rate, a short window
 right after a stop). Or change approach: GPS + accelerometer (Option D),
 which becomes realistic once the IMU data is correct.
 
-## 7. Still open
+## 7. Branches
 
-- Whether to bundle steps 2–3 with 5 Hz (my suggestion) or do 5 Hz alone
-  first.
-- Branch: keep working on `distance-gate-speed-smoothing`, or put the distance
-  gate (tested, works) on main first.
+- `main` has the distance gate (tested on the water and working).
+- `dev` is where new features are tested. It holds everything above plus
+  the 2-stroke pace average, which the next session will test alongside the
+  three changes.
