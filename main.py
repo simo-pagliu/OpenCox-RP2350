@@ -38,7 +38,7 @@ MPU_DLPF_CFG = 3
 
 LOG_FLUSH_INTERVAL_MS = 200
 LCD_INTERVAL_MS = 500
-GPS_UPDATE_HZ = 1
+GPS_UPDATE_HZ = 5  # the NEO-6M's maximum
 GPS_MAX_READS_PER_LOOP = 4
 GPS_READ_CHUNK_BYTES = 64
 
@@ -66,8 +66,7 @@ PACE_AVG_MAX_S = 8      # must not exceed gps.SPEED_HISTORY_S
 PACE_AVG_DEFAULT_S = 5  # while SPM is unknown
 
 ACCEL_LOG_INTERVAL_MS = 10       # 100 Hz
-GPS_LOG_INTERVAL_MS = 1000       # 1 Hz
-DISTANCE_UPDATE_INTERVAL_MS = 1000
+DISTANCE_UPDATE_INTERVAL_MS = 1000  # one distance step per second, not per fix
 STORAGE_RESERVE_BYTES = 128 * 1024
 
 # ---------------------------------------------------------------------------
@@ -288,15 +287,19 @@ gps_uart = UART(0, baudrate=9600, tx=Pin(0), rx=Pin(1), rxbuf=GPS_UART_RXBUF_BYT
 print("GPS UART initialized.")
 print("GPS waiting for data...")
 
-# Sentences per navigation solution. GLL is switched off because nothing
-# parses it and it is pure UART load; every other sentence here feeds a
-# column of the log or a field on the display.
+# Sentences per navigation solution (CFG-MSG counts fixes, not seconds).
+# RMC carries time, position, speed and course, so it comes with every fix.
+# GGA adds fix quality, satellites and HDOP once a second, and GSV
+# (satellites in view, only used by the REPL status line) every 5 s. GSA and
+# VTG only repeated what GGA and RMC carry, and nothing parses GLL. At 5 Hz
+# this is ~480 bytes/s, half of what 9600 baud carries; the old full set at
+# 5 Hz would not have fitted at all.
 GPS_NMEA_RATES = (
-    (gps.NMEA_MSG_GGA, 1),
     (gps.NMEA_MSG_RMC, 1),
-    (gps.NMEA_MSG_GSA, 1),
-    (gps.NMEA_MSG_GSV, 1),
-    (gps.NMEA_MSG_VTG, 1),
+    (gps.NMEA_MSG_GGA, GPS_UPDATE_HZ),
+    (gps.NMEA_MSG_GSV, 5 * GPS_UPDATE_HZ),
+    (gps.NMEA_MSG_GSA, 0),
+    (gps.NMEA_MSG_VTG, 0),
     (gps.NMEA_MSG_GLL, 0),
 )
 
@@ -308,7 +311,7 @@ try:
         utime.sleep(0.1)
     # "sent", not "configured": the receiver's UBX-ACK is never read back,
     # so this only reports what went out on the wire.
-    print("GPS config sent: %dHz, NMEA GGA/RMC/GSA/GSV/VTG on, GLL off" % GPS_UPDATE_HZ)
+    print("GPS config sent: %dHz, NMEA RMC every fix, GGA 1/s, GSV every 5 s, GSA/VTG/GLL off" % GPS_UPDATE_HZ)
 except Exception as e:
     print("GPS UBX config failed:", e)
 
@@ -324,7 +327,7 @@ setup_session_log()
 last_lcd_ms = utime.ticks_ms()
 run_start_ms = last_lcd_ms
 last_flush_ms = last_lcd_ms
-last_gps_write_ms = last_lcd_ms
+last_gps_logged_time = None  # GPS time of the last fix written as a G row
 last_storage_check_ms = last_lcd_ms
 first_fix_seen = False  # sticky: set once on the first real fix, never cleared
 
@@ -413,18 +416,21 @@ while True:
             # levels should carry over across a brief pause rather than
             # being wiped and forced to re-bootstrap on every stop.
     
-    # Distance. Gated on the raw GPS speed, not a smoothed one: in logs 004
-    # and 005 it dipped below 1 m/s on only 5 of ~7700 seconds of steady
-    # rowing, so the dips within a stroke don't cost any real distance.
+    # Distance, in one-second steps even at 5 Hz. Gated on the raw GPS speed,
+    # not a smoothed one: in logs 004 and 005 it dipped below 1 m/s on only
+    # 5 of ~7700 seconds of steady rowing, so the dips within a stroke don't
+    # cost any real distance.
     if has_gps_fix:
-        gps.calculate_distance_traveled(rowing_speed_ms(gps.gps_speed_ms) is not None)
+        gps.calculate_distance_traveled(
+            rowing_speed_ms(gps.gps_speed_ms) is not None, DISTANCE_UPDATE_INTERVAL_MS / 1000.0)
 
-    # Write GPS to SD at 1Hz
+    # One G row per GPS fix. The old 1 s timer drifted against the fixes and
+    # skipped 2-7% of them; keying on the fix's own time can't.
     if logger.events_log_file:
         try:
-            if has_gps_fix and utime.ticks_diff(now_ms, last_gps_write_ms) >= GPS_LOG_INTERVAL_MS:
+            if has_gps_fix and gps.gps_time is not None and gps.gps_time != last_gps_logged_time:
                 logger.events_log_file.write(logger.log_gps_row(gps.gps_time, gps.gps_speed_ms, get_spm(), gps.total_distance_m, now_ms))
-                last_gps_write_ms = now_ms
+                last_gps_logged_time = gps.gps_time
             # Flush periodically
             if utime.ticks_diff(now_ms, last_flush_ms) >= LOG_FLUSH_INTERVAL_MS:
                 logger.events_log_file.flush()

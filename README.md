@@ -15,7 +15,7 @@ Part of [OpenCox](https://github.com/simo-pagliu/OpenCox):
 
 - Raspberry Pi Pico 2 W (RP2350)
 - MPU6050 accelerometer / gyroscope
-- NMEA GPS module on UART
+- u-blox NEO-6M GPS (GY-NEO6MV2 board) on UART, run at 5 Hz
 - microSD card breakout (SPI), card 32 GB or smaller
 - 20x4 I2C character LCD (optional — the firmware runs without it)
 
@@ -98,7 +98,7 @@ Rows are tagged by `record_type` in the first column:
 | Type | Rate | Carries |
 |------|------|---------|
 | `A` | 100 Hz | Accelerometer, gyroscope, stroke flag |
-| `G` | 1 Hz | Position, speed, SPM, distance, satellites, HDOP |
+| `G` | 5 Hz (every GPS fix) | Position, speed, SPM, distance, satellites, HDOP |
 | `S` | Per stroke | Stroke duration, SPM, catch/exit transient durations, stroke shape |
 
 Every row is the full width of the header; each type fills the columns that

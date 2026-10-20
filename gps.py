@@ -227,6 +227,10 @@ def update_gps_state(sentence):
             gps_lon = lon
         gps_fix = parts[6] not in ("", "0")
         gps_time = parse_gps_time(parts[1] if len(parts) > 1 else None)
+        # GGA carries HDOP too, so it still updates with GSA switched off.
+        hdop = parse_nmea_float(parts[8] if len(parts) > 8 else None)
+        if hdop is not None:
+            gps_hdop = hdop
 
     elif message_type == "RMC" and len(parts) >= 8:
         if parts[2] == "A":
@@ -251,6 +255,10 @@ def update_gps_state(sentence):
             # and would count every fix twice.
             if parts[2] == "A" and gps_time is not None:
                 record_speed(gps_time, gps_speed_ms)
+        # Course over ground, so it still updates with VTG switched off.
+        course = parse_nmea_float(parts[8] if len(parts) > 8 else None)
+        if course is not None:
+            gps_course = course
 
     elif message_type == "GSV" and len(parts) >= 4:
         # GSV field 3 is satellites in VIEW, a different quantity from GGA's
@@ -331,16 +339,24 @@ def gps_feed_bytes(chunk):
 # Distance tracking (Haversine)
 # ---------------------------------------------------------------------------
 
-def calculate_distance_traveled(rowing):
+def calculate_distance_traveled(rowing, min_step_s=0.0):
     """Move the distance baseline to the current position.
 
     The step is only added to total_distance_m when rowing. The baseline
     moves either way: if it stayed put while drifting on the current or
     manoeuvring, all of that would be added in one jump on the first step
     after rowing resumed.
+
+    No step is taken until the fix is min_step_s newer than the baseline.
+    Summing five 0.2 s steps a second would add every fix's position jitter
+    into the distance.
     """
     global total_distance_m, last_gps_lat, last_gps_lon, last_gps_time
     if gps_lat is None or gps_lon is None:
+        return total_distance_m
+    # 0.05 s of slack: fix times are float sums, so 1.0 s can come out as
+    # 0.99999. A negative gap (midnight rollover) takes the step.
+    if gps_time is not None and last_gps_time is not None and 0 <= gps_time - last_gps_time < min_step_s - 0.05:
         return total_distance_m
     if rowing and last_gps_lat is not None and last_gps_lon is not None:
         lat1 = last_gps_lat * 3.1415926535 / 180.0
