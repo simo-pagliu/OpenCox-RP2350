@@ -20,6 +20,11 @@
 > accelerometer. To remap an old log: the true accelerometer is
 > `accel_z`, `gyro_x × 131/16384`, `gyro_y × 131/16384`; their magnitude is
 > ~1 g.
+>
+> `PicoStrokeDetector` is now disabled in `main.py` (commented out, kept to
+> revisit), so no `S` rows are written. The firmware computes SPM only, and
+> `stroke_flag` on `A` rows marks this detector's catches. Stroke analysis
+> beyond SPM is done in OpenCoxUI.
 
 Read this before touching `gyro_stroke_detection.py` or the SPM-related
 parts of `main.py`. It explains why this exists, how it was validated

@@ -68,7 +68,8 @@ call for it, and it only adds load once the SPI clock is raised.
 | `sdcard.py` | Official MicroPython SD card driver (micropython-lib) |
 | `gps.py` | NMEA parsing, UBX configuration, distance tracking |
 | `mpu6050.py` | Accelerometer/gyro driver with FIFO sampling |
-| `stroke_detection.py` | Catch and exit detection from acceleration slope |
+| `gyro_stroke_detection.py` | SPM: catch detection from the accelerometer Y peaks (named "gyro" because the logs mislabelled that column, see below) |
+| `stroke_detection.py` | Catch/exit durations and stroke shape for `S` rows (currently disabled in `main.py`) |
 | `logger.py` | CSV row builders and log-file naming |
 | `display.py` | LCD text formatting helpers |
 | `i2c_lcd.py`, `lcd_api.py` | HD44780-over-PCF8574 LCD driver |
@@ -99,19 +100,24 @@ Rows are tagged by `record_type` in the first column:
 |------|------|---------|
 | `A` | 100 Hz | Accelerometer, gyroscope, stroke flag |
 | `G` | 5 Hz (every GPS fix) | Position, speed, SPM, distance, satellites, HDOP |
-| `S` | Per stroke | Stroke duration, SPM, catch/exit transient durations, stroke shape |
+| `S` | Per stroke | **Not written at the moment.** Stroke duration, SPM, catch/exit transient durations, stroke shape |
 
 Every row is the full width of the header; each type fills the columns that
 belong to it and leaves the rest empty. No column means two different things
 depending on the row type, so `record_type` is the only thing you need to
 switch on.
 
-An `S` row is written when a stroke completes. Because a stroke's period is
-only known once the *next* catch arrives, `uptime_ms` on an `S` row is the
+The firmware computes SPM only. `stroke_flag` on `A` rows marks the sample
+on which the SPM detector found a catch; any further stroke analysis is done
+in OpenCoxUI from the raw `A` rows.
+
+`S` rows are disabled (commented out in `main.py`, kept to revisit). They
+came from `PicoStrokeDetector`, which only ever ran on the shifted IMU
+columns described below, so they never meant anything. When they were
+written, an `S` row came when a stroke completed: because a stroke's period
+is only known once the *next* catch arrives, `uptime_ms` on an `S` row is the
 catch that ended the stroke — the stroke covers
-`uptime_ms - stroke_duration_ms` to `uptime_ms`. To count or analyse strokes,
-select `record_type == 'S'`; the `stroke_flag` column on `A` rows marks only
-which 100 Hz sample a catch fired on.
+`uptime_ms - stroke_duration_ms` to `uptime_ms`.
 
 ### Logs recorded before the IMU FIFO fix
 
@@ -129,7 +135,16 @@ To tell an old log from a new one, look at the three logged accelerometer
 columns. In a correct log their magnitude is ~1 g. In a shifted log it is
 ~0.1 g, and `accel_z`, `gyro_x × 131/16384` and `gyro_y × 131/16384`
 together make the ~1 g instead. The `S` rows of old logs were computed from
-the shifted columns and carry no meaning.
+the shifted columns and carry no meaning, and their `stroke_flag` came from
+that same detector, not from the SPM detector.
+
+The SPM detector ("gyro") was always fed the logged `gyro_x` column, which
+in these logs was accelerometer Y. That is the signal it was found and tuned
+on, and the fixed firmware still feeds it accelerometer Y (in the same
+units), so SPM works exactly as before. With the boat still, the logged
+`gyro_x` and `gyro_y` read a steady −76 and +96 °/s (rowing_log003). A gyro
+on a still boat reads ~0, but converted to g those values are −0.61 and
++0.77 g, which with `accel_z` make gravity.
 
 ## Future development
 

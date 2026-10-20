@@ -4,7 +4,7 @@ import sdcard
 import os
 from mpu6050 import MPU6050
 from i2c_lcd import I2cLcd
-from stroke_detection import PicoStrokeDetector
+# from stroke_detection import PicoStrokeDetector  # disabled: see "Stroke detection"
 from gyro_stroke_detection import PicoGyroSpmDetector
 import gps
 import logger
@@ -43,8 +43,9 @@ GPS_MAX_READS_PER_LOOP = 4
 GPS_READ_CHUNK_BYTES = 64
 
 MIN_SPM = 14
-MAX_SPM = 55
-STROKE_MAX_INTERVAL_MS = 60000 / MIN_SPM  # ~4286 ms at 14 SPM
+# Only used by the disabled PicoStrokeDetector (see "Stroke detection"):
+# MAX_SPM = 55
+# STROKE_MAX_INTERVAL_MS = 60000 / MIN_SPM  # ~4286 ms at 14 SPM
 
 # Separate, tighter cap for the gyro-based SPM detector: at MAX_SPM (55), a
 # mid-cycle peak misclassified as "big" 1.1-1.2s after a real catch still
@@ -72,15 +73,16 @@ STORAGE_RESERVE_BYTES = 128 * 1024
 # ---------------------------------------------------------------------------
 # Stroke detection
 # ---------------------------------------------------------------------------
-# PicoStrokeDetector (accel-magnitude based) still owns catch/exit duration
-# and stroke-shape detection for the S rows -- that part of the algorithm is
-# unchanged pending further validation of what "catch" and "exit" actually
-# are in this signal. SPM itself, however, is now driven by
-# PicoGyroSpmDetector: offline analysis showed gyro_x has one clean, sharply
-# dominant peak per stroke (unlike the accel magnitude, which shows two
-# similarly-sized events per stroke and is unreliable for telling strokes
-# apart), so it gives a much more accurate stroke period/SPM.
-stroke_detector = PicoStrokeDetector(min_spm=MIN_SPM, max_spm=MAX_SPM)
+# The firmware computes SPM only, with PicoGyroSpmDetector: offline analysis
+# showed one clean, sharply dominant peak per stroke in its signal, so it
+# gives an accurate stroke period. Its catches are also what the A rows'
+# stroke_flag marks.
+#
+# PicoStrokeDetector (catch/exit durations and stroke shape, written as S
+# rows) is disabled. It only ever ran on the shifted IMU columns, so its S
+# rows meant nothing, and any analysis beyond SPM now happens in OpenCoxUI
+# from the raw A rows. Commented out rather than deleted, to revisit later.
+# stroke_detector = PicoStrokeDetector(min_spm=MIN_SPM, max_spm=MAX_SPM)
 gyro_spm_detector = PicoGyroSpmDetector(min_spm=MIN_SPM, max_spm=GYRO_MAX_SPM)
 
 # The SPM detector was tuned on the column the logs called gyro_x. Until the
@@ -98,12 +100,14 @@ def calculate_accel_magnitude(accel_data):
 
 
 def detect_stroke(accel_data, current_time_ms):
-    accel_x = accel_data.get("x", 0.0)
+    """Feed one sample to the SPM detector; True when it completed a catch."""
+    # Disabled with PicoStrokeDetector (see "Stroke detection"):
+    # accel_x = accel_data.get("x", 0.0)
+    # accel_z = accel_data.get("z", 0.0)
+    # catch_detected = stroke_detector.detect_stroke(accel_x, accel_data.get("y", 0.0), accel_z, current_time_ms)
+    # if stroke_detector.exit_detected():
+    #     print("Blade exit detected")
     accel_y = accel_data.get("y", 0.0)
-    accel_z = accel_data.get("z", 0.0)
-    catch_detected = stroke_detector.detect_stroke(accel_x, accel_y, accel_z, current_time_ms)
-    if stroke_detector.exit_detected():
-        print("Blade exit detected")
 
     gyro_catch_detected = gyro_spm_detector.update(accel_y * SPM_SIGNAL_SCALE, current_time_ms)
     if gyro_catch_detected:
@@ -113,7 +117,7 @@ def detect_stroke(accel_data, current_time_ms):
         else:
             print("First catch detected")
 
-    return catch_detected
+    return gyro_catch_detected
 
 
 def get_spm():
@@ -408,26 +412,30 @@ while True:
                         logger.events_log_file.write(logger.log_accel_row(
                             ts, sample['accel'], sample['gyro'], 1 if stroke_flag else 0
                         ))
-                        # This catch closed the previous stroke, so its
-                        # metrics are now final: emit them as one S row
-                        # rather than smearing them across whichever A rows
-                        # each value happened to become available on.
-                        if stroke_detector.stroke_record_available():
-                            logger.events_log_file.write(logger.log_stroke_row(
-                                ts, stroke_detector.get_stroke_record()
-                            ))
+                        # S rows, disabled with PicoStrokeDetector (see
+                        # "Stroke detection"). This catch closed the previous
+                        # stroke, so its metrics are now final: emit them as
+                        # one S row rather than smearing them across
+                        # whichever A rows each value happened to become
+                        # available on.
+                        # if stroke_detector.stroke_record_available():
+                        #     logger.events_log_file.write(logger.log_stroke_row(
+                        #         ts, stroke_detector.get_stroke_record()
+                        #     ))
                     except OSError as e:
                         print("Log write error:", e)
                         logger.events_log_file = None
                         logging_started = False
                         logger.sd_status = "KO"
                         switch_to_flash_log()
-            # Stroke timeout is measured against the newest sample, which is
-            # now_ms. The old latest_ts double-counted: last_accel_ms had
-            # already been advanced by the whole batch before another
-            # (len - 1) intervals were added on top.
-            if stroke_detector.last_stroke_time_ms > 0 and utime.ticks_diff(now_ms, stroke_detector.last_stroke_time_ms) > STROKE_MAX_INTERVAL_MS:
-                stroke_detector.reset()
+            # PicoStrokeDetector's timeout reset, disabled with it (see
+            # "Stroke detection"). The timeout is measured against the
+            # newest sample, which is now_ms. The old latest_ts
+            # double-counted: last_accel_ms had already been advanced by
+            # the whole batch before another (len - 1) intervals were added
+            # on top.
+            # if stroke_detector.last_stroke_time_ms > 0 and utime.ticks_diff(now_ms, stroke_detector.last_stroke_time_ms) > STROKE_MAX_INTERVAL_MS:
+            #     stroke_detector.reset()
             # gyro_spm_detector does NOT get the same treatment: its
             # _handle_catch already clears stroke_intervals/current_spm the
             # moment a too-long gap is seen, and its adaptive big/small peak
