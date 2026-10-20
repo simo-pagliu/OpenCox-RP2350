@@ -113,6 +113,18 @@ catch that ended the stroke — the stroke covers
 select `record_type == 'S'`; the `stroke_flag` column on `A` rows marks only
 which 100 Hz sample a catch fired on.
 
+## Future development
+
+- **Proper mounting and enclosure.** The prototype has no enclosure yet and
+  was tested strapped to the footrest with elastic bands, so the logs so far
+  include some noise from the board moving on that mount. Test again with a
+  rigid mount fixed to the boat.
+- **GPS antenna placement.** On the footrest the antenna sits low, close to
+  the water, and the rower's body passes over it on every stroke. In
+  `rowing_log003` the GPS speed was 2.3× noisier while rowing than while
+  sitting still. Try the antenna behind the rower or higher up once there is
+  a proper mount.
+
 ## License
 
 MIT
