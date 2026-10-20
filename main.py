@@ -61,7 +61,9 @@ SPM_MAX = 50
 # A single axis is e.g. (0, 1, 0); any mix of two or all three axes works,
 # and a negative weight flips an axis. The weights are normalised, so
 # (0, 1, 1) means 45 deg between Y and Z. See the README, "Mounting and the
-# SPM axis".
+# SPM axis". OpenCoxUI's imu_layout.py has its own copy that must match; the
+# README's "Future development" has the idea of computing these instead and
+# writing them into the log.
 SPM_AXIS_WEIGHTS = (0.0, 0.766, 0.643)
 
 # Below this the boat is drifting on the current or manoeuvring, not rowing.

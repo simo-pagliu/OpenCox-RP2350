@@ -208,6 +208,24 @@ gravity.
   `rowing_log003` the GPS speed was 2.3× noisier while rowing than while
   sitting still. Try the antenna behind the rower or higher up once there is
   a proper mount.
+- **Compute the SPM axis instead of setting it.** `SPM_AXIS_WEIGHTS` is set
+  by hand for one mounting, and has to be changed whenever the mounting
+  changes. The board could work it out:
+  - gravity, read while the boat is still, gives the tilt;
+  - the direction of travel is the horizontal direction with the strongest
+    acceleration while rowing, signed so that the catch shows as a dip (or
+    so that it agrees with the GPS speed changes).
+
+  Offline, this gave 36° in the Y-Z plane for rowing_log003, close to the
+  nominal 40°.
+- **Pass the board's settings to the analysis software.** OpenCoxUI keeps
+  its own copy of `SPM_AXIS_WEIGHTS` that must match `main.py`, and it tells
+  log versions apart by inspecting the data (the gravity check for the IMU
+  column fix, point spacing for the GPS rate). If the saving or transmission
+  of the data is revised, the log should carry this itself: firmware
+  version, `SPM_AXIS_WEIGHTS` (or the computed axis), GPS rate, IMU column
+  layout. OpenCoxUI checks the CSV header strictly, so that change has to be
+  made in both repos together.
 
 ## License
 
