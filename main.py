@@ -47,10 +47,22 @@ MIN_SPM = 14
 # MAX_SPM = 55
 # STROKE_MAX_INTERVAL_MS = 60000 / MIN_SPM  # ~4286 ms at 14 SPM
 
-# Separate, tighter cap for the gyro-based SPM detector: at MAX_SPM (55), a
+# Separate, tighter cap for the SPM detector: at the old detector's 55, a
 # mid-cycle peak misclassified as "big" 1.1-1.2s after a real catch still
 # passed the resulting min-interval sanity check (implying ~52-55 SPM).
-GYRO_MAX_SPM = 50
+SPM_MAX = 50
+
+# Accelerometer axes the SPM detector reads, as weights (x, y, z) on the
+# sensor's axes: it gets wx*ax + wy*ay + wz*az. It needs the acceleration
+# along the boat's direction of travel, so this depends on the mounting. The
+# board sits on the footrest tilted ~40 deg about the sensor's X axis, which
+# puts the fore-aft direction in the Y-Z plane: (0, cos 40, sin 40). That
+# misses 0.3-1.5% of strokes in logs 003/005, against 3.9-5.4% for Y alone.
+# A single axis is e.g. (0, 1, 0); any mix of two or all three axes works,
+# and a negative weight flips an axis. The weights are normalised, so
+# (0, 1, 1) means 45 deg between Y and Z. See the README, "Mounting and the
+# SPM axis".
+SPM_AXIS_WEIGHTS = (0.0, 0.766, 0.643)
 
 # Below this the boat is drifting on the current or manoeuvring, not rowing.
 MIN_ROWING_SPEED_MS = 1.0
@@ -73,9 +85,11 @@ STORAGE_RESERVE_BYTES = 128 * 1024
 # ---------------------------------------------------------------------------
 # Stroke detection
 # ---------------------------------------------------------------------------
-# The firmware computes SPM only, with PicoGyroSpmDetector: offline analysis
-# showed one clean, sharply dominant peak per stroke in its signal, so it
-# gives an accurate stroke period. Its catches are also what the A rows'
+# The firmware computes SPM only, with PicoGyroSpmDetector, from the boat's
+# fore-aft acceleration (SPM_AXIS_WEIGHTS): every stroke shows one deep dip
+# at the catch and a sharp rise in the drive, so it gives an accurate stroke
+# period. Despite the name it has never used the gyroscope (see
+# gyro_stroke_detection.py). Its catches are also what the A rows'
 # stroke_flag marks.
 #
 # PicoStrokeDetector (catch/exit durations and stroke shape, written as S
@@ -83,13 +97,17 @@ STORAGE_RESERVE_BYTES = 128 * 1024
 # rows meant nothing, and any analysis beyond SPM now happens in OpenCoxUI
 # from the raw A rows. Commented out rather than deleted, to revisit later.
 # stroke_detector = PicoStrokeDetector(min_spm=MIN_SPM, max_spm=MAX_SPM)
-gyro_spm_detector = PicoGyroSpmDetector(min_spm=MIN_SPM, max_spm=GYRO_MAX_SPM)
+spm_detector = PicoGyroSpmDetector(min_spm=MIN_SPM, max_spm=SPM_MAX)
 
-# The SPM detector was tuned on the column the logs called gyro_x. Until the
-# FIFO overflow fix in mpu6050.read_fifo(), every value was filed two places
-# off, and that column really held accelerometer Y in gyro units. Feeding it
-# accel Y scaled the same way keeps it on exactly the numbers it was tuned on.
+# The detector's thresholds are in the units it was tuned in, g x 125: until
+# the FIFO overflow fix in mpu6050.read_fifo(), accel Y was filed under
+# gyro_x and scaled as deg/s. That scale and the normalisation of the weights
+# are folded into SPM_AXIS once, here.
 SPM_SIGNAL_SCALE = MPU6050.ACCEL_SCALE / MPU6050.GYRO_SCALE
+_spm_axis_norm = sum(w * w for w in SPM_AXIS_WEIGHTS) ** 0.5
+if _spm_axis_norm == 0:
+    raise ValueError("SPM_AXIS_WEIGHTS needs at least one non-zero weight")
+SPM_AXIS = tuple(w / _spm_axis_norm * SPM_SIGNAL_SCALE for w in SPM_AXIS_WEIGHTS)
 
 
 def calculate_accel_magnitude(accel_data):
@@ -101,27 +119,28 @@ def calculate_accel_magnitude(accel_data):
 
 def detect_stroke(accel_data, current_time_ms):
     """Feed one sample to the SPM detector; True when it completed a catch."""
+    accel_x = accel_data.get("x", 0.0)
+    accel_y = accel_data.get("y", 0.0)
+    accel_z = accel_data.get("z", 0.0)
     # Disabled with PicoStrokeDetector (see "Stroke detection"):
-    # accel_x = accel_data.get("x", 0.0)
-    # accel_z = accel_data.get("z", 0.0)
-    # catch_detected = stroke_detector.detect_stroke(accel_x, accel_data.get("y", 0.0), accel_z, current_time_ms)
+    # stroke_catch_detected = stroke_detector.detect_stroke(accel_x, accel_y, accel_z, current_time_ms)
     # if stroke_detector.exit_detected():
     #     print("Blade exit detected")
-    accel_y = accel_data.get("y", 0.0)
 
-    gyro_catch_detected = gyro_spm_detector.update(accel_y * SPM_SIGNAL_SCALE, current_time_ms)
-    if gyro_catch_detected:
-        spm_value = gyro_spm_detector.get_spm()
+    fore_aft = SPM_AXIS[0] * accel_x + SPM_AXIS[1] * accel_y + SPM_AXIS[2] * accel_z
+    catch_detected = spm_detector.update(fore_aft, current_time_ms)
+    if catch_detected:
+        spm_value = spm_detector.get_spm()
         if spm_value > 0:
             print("Catch: %d SPM" % spm_value)
         else:
             print("First catch detected")
 
-    return gyro_catch_detected
+    return catch_detected
 
 
 def get_spm():
-    return gyro_spm_detector.get_spm()
+    return spm_detector.get_spm()
 
 
 def get_adaptive_threshold():
@@ -436,7 +455,7 @@ while True:
             # on top.
             # if stroke_detector.last_stroke_time_ms > 0 and utime.ticks_diff(now_ms, stroke_detector.last_stroke_time_ms) > STROKE_MAX_INTERVAL_MS:
             #     stroke_detector.reset()
-            # gyro_spm_detector does NOT get the same treatment: its
+            # spm_detector does NOT get the same treatment: its
             # _handle_catch already clears stroke_intervals/current_spm the
             # moment a too-long gap is seen, and its adaptive big/small peak
             # levels should carry over across a brief pause rather than

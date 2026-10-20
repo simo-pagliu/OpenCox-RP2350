@@ -60,6 +60,54 @@ call for it, and it only adds load once the SPI clock is raised.
 - On the Pico 2 W, GP23/24/25/29 belong to the CYW43 wireless chip. Nothing
   here touches them.
 
+## Mounting and the SPM axis
+
+The board sits on the footrest tilted ~40° about the accelerometer's X axis.
+X points across the boat (side to side), so the boat's direction of travel
+lies in the sensor's Y-Z plane. At rest, gravity reads about
+(0.06, −0.57, 0.78) g on X, Y and Z (rowing_log003).
+
+SPM is detected from the acceleration along the direction of travel: every
+stroke shows one deep deceleration dip at the catch, then a sharp rise in
+the drive. Which accelerometer axes make up that direction is set in
+`main.py` by `SPM_AXIS_WEIGHTS`, one weight per axis (x, y, z). The detector
+reads `wx·ax + wy·ay + wz·az`. The weights are normalised, so only their
+proportions matter.
+
+| Mounting | `SPM_AXIS_WEIGHTS` |
+|---|---|
+| Current: tilted ~40° about X, X across the boat (default) | `(0.0, 0.766, 0.643)` = (0, cos 40°, sin 40°) |
+| Y and Z, angle unknown | `(0, 1, 1)` (45°) |
+| Flat, Y along the boat | `(0, 1, 0)` |
+| Flat, X along the boat | `(1, 0, 0)` |
+| Any other | the direction of travel in sensor axes, e.g. `(0.2, 0.7, 0.6)` |
+
+A negative weight flips an axis. Choose the signs so that the catch shows up
+as a dip, as it does with the current mount; the detector was tuned that
+way. All-zero weights are rejected at startup.
+
+To find the weights for a new mounting:
+
+- **From gravity:** with the boat still and level, and X across the boat,
+  the tilt is `atan2(−ay, az)` (36° in rowing_log003), and the weights are
+  `(0, cos tilt, sin tilt)`.
+- **From a log:** plot a minute of rowing. Use the axes that show the deep
+  dip at every catch, weighted by how deep the dip is on each.
+
+Why Y and Z together, against an offline reference of every catch
+(zero-phase filtered, whole-signal search):
+
+| Detector input | Strokes missed, rowing_log003 | rowing_log005 |
+|---|---|---|
+| Y only (used until Oct 2026) | 5.4% | 3.9% |
+| Y and Z at 40° (default) | 0.3% | 1.5% |
+| Z only | 14.8% | 24.4% |
+| X only | ~100% | 96% |
+
+No version counted extra strokes, and none counted strokes during a 4 min
+stop. With Y and Z, each stroke's main peak also stands out 3–4× more from
+the rest of the stroke.
+
 ## Layout
 
 | File | Purpose |
@@ -68,7 +116,7 @@ call for it, and it only adds load once the SPI clock is raised.
 | `sdcard.py` | Official MicroPython SD card driver (micropython-lib) |
 | `gps.py` | NMEA parsing, UBX configuration, distance tracking |
 | `mpu6050.py` | Accelerometer/gyro driver with FIFO sampling |
-| `gyro_stroke_detection.py` | SPM: catch detection from the accelerometer Y peaks (named "gyro" because the logs mislabelled that column, see below) |
+| `gyro_stroke_detection.py` | SPM: stroke detection from the boat's fore-aft acceleration (axes set by `SPM_AXIS_WEIGHTS`, see above). Named "gyro" because the logs mislabelled its original input, see below |
 | `stroke_detection.py` | Catch/exit durations and stroke shape for `S` rows (currently disabled in `main.py`) |
 | `logger.py` | CSV row builders and log-file naming |
 | `display.py` | LCD text formatting helpers |
@@ -109,7 +157,9 @@ switch on.
 
 The firmware computes SPM only. `stroke_flag` on `A` rows marks the sample
 on which the SPM detector found a catch; any further stroke analysis is done
-in OpenCoxUI from the raw `A` rows.
+in OpenCoxUI from the raw `A` rows. The detector finds the sharp rise in the
+drive, so the flag sits ~1 s after the real catch (the deceleration dip), by
+the same amount every stroke.
 
 `S` rows are disabled (commented out in `main.py`, kept to revisit). They
 came from `PicoStrokeDetector`, which only ever ran on the shifted IMU
@@ -140,11 +190,12 @@ that same detector, not from the SPM detector.
 
 The SPM detector ("gyro") was always fed the logged `gyro_x` column, which
 in these logs was accelerometer Y. That is the signal it was found and tuned
-on, and the fixed firmware still feeds it accelerometer Y (in the same
-units), so SPM works exactly as before. With the boat still, the logged
-`gyro_x` and `gyro_y` read a steady −76 and +96 °/s (rowing_log003). A gyro
-on a still boat reads ~0, but converted to g those values are −0.61 and
-+0.77 g, which with `accel_z` make gravity.
+on. The fixed firmware feeds it the fore-aft acceleration instead (Y and Z,
+see "Mounting and the SPM axis"), in the same units, which misses fewer
+strokes. With the boat still, the logged `gyro_x` and `gyro_y` read a steady
+−76 and +96 °/s (rowing_log003). A gyro on a still boat reads ~0, but
+converted to g those values are −0.61 and +0.77 g, which with `accel_z` make
+gravity.
 
 ## Future development
 

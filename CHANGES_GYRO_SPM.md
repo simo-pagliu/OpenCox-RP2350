@@ -1,6 +1,7 @@
 # gyro_x-based SPM detection — context for debugging
 
-> **Correction (Oct 2026): the signal is accelerometer Y, not gyro_x.**
+> **Correction (Oct 2026): the signal was accelerometer Y, not gyro_x — and
+> is now the boat's fore-aft acceleration, from Y and Z.**
 > `mpu6050.read_fifo()` had no overflow handling. The FIFO (1024 bytes, not
 > a multiple of the 12-byte packet) overflowed during startup, and every
 > value read afterwards was filed two places off. So the logged `gyro_x`
@@ -10,9 +11,14 @@
 > found on that signal.
 >
 > `read_fifo()` now resets the FIFO on overflow, and `main.py` resets it
-> before the main loop. To keep this detector on the exact numbers it was
-> tuned on, `main.py` feeds it `accel_y × ACCEL_SCALE / GYRO_SCALE` (the
-> `SPM_SIGNAL_SCALE` constant). That is the same signal as before.
+> before the main loop. The detector's input is now the boat's fore-aft
+> acceleration: the board is tilted ~40° about the sensor's X axis, so the
+> direction of travel lies in the Y-Z plane, and `main.py` combines Y and Z
+> at 40° (`SPM_AXIS_WEIGHTS`), scaled to the units the thresholds were tuned
+> in (`× ACCEL_SCALE / GYRO_SCALE`, ~g × 125). Against an offline reference
+> of every catch, Y alone missed 5.4% / 3.9% of strokes in rowing_log003 /
+> 005; Y and Z miss 0.3% / 1.5%, with no extra strokes. Setting
+> `SPM_AXIS_WEIGHTS = (0, 1, 0)` gives back exactly the old input.
 >
 > This also means the "two similarly-sized events per stroke" in the
 > accelerometer magnitude, and the failed accelerometer approaches below,

@@ -432,7 +432,9 @@ excuse it.
    - Reset the FIFO before the main loop, and handle an overflow during the
      session.
    - The SPM detector keeps getting the same physical signal (accel Y in
-     its old units).
+     its old units). Later changed to the fore-aft acceleration from Y and Z
+     (`SPM_AXIS_WEIGHTS`), which misses fewer strokes: see the README,
+     "Mounting and the SPM axis".
    - From then on the logged A columns are correct, so OpenCoxUI has to
      tell old (shifted) logs from new ones. The gravity check in section 3
      does that automatically.
