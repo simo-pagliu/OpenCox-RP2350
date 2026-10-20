@@ -1,5 +1,12 @@
 """SPM detection from gyro_x (boat pitch rate) peaks.
 
+Correction (Oct 2026): the column the logs called gyro_x was never the gyro.
+The MPU6050 FIFO overflowed during startup and every value after it was read
+two places off, so "gyro_x" really held accelerometer Y in gyro units (g x
+125). Everything below was found and tuned on that signal, so main.py keeps
+feeding the detector exactly that: accel Y x ACCEL_SCALE / GYRO_SCALE. The
+"deg/s" figures below are in those units. See CHANGES_GYRO_SPM.md.
+
 Offline analysis of on-water logs (OpenCoxUI, rowing_log001/002/003) found
 that the accelerometer-magnitude signal used by PicoStrokeDetector shows two
 similarly-sized deceleration events per stroke (catch and exit), which makes

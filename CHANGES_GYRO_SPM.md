@@ -1,5 +1,26 @@
 # gyro_x-based SPM detection — context for debugging
 
+> **Correction (Oct 2026): the signal is accelerometer Y, not gyro_x.**
+> `mpu6050.read_fifo()` had no overflow handling. The FIFO (1024 bytes, not
+> a multiple of the 12-byte packet) overflowed during startup, and every
+> value read afterwards was filed two places off. So the logged `gyro_x`
+> was really accelerometer Y, in gyro units (g × 125). The logged
+> `accel_x/y/z` were gyro Y, gyro Z and accel X. Everything in this
+> document — the "one big peak per stroke", the levels, the tuning — was
+> found on that signal.
+>
+> `read_fifo()` now resets the FIFO on overflow, and `main.py` resets it
+> before the main loop. To keep this detector on the exact numbers it was
+> tuned on, `main.py` feeds it `accel_y × ACCEL_SCALE / GYRO_SCALE` (the
+> `SPM_SIGNAL_SCALE` constant). That is the same signal as before.
+>
+> This also means the "two similarly-sized events per stroke" in the
+> accelerometer magnitude, and the failed accelerometer approaches below,
+> were all on two gyro axes plus one accel axis. They may work on the real
+> accelerometer. To remap an old log: the true accelerometer is
+> `accel_z`, `gyro_x × 131/16384`, `gyro_y × 131/16384`; their magnitude is
+> ~1 g.
+
 Read this before touching `gyro_stroke_detection.py` or the SPM-related
 parts of `main.py`. It explains why this exists, how it was validated
 (entirely offline, against recorded logs — **not yet tested on real

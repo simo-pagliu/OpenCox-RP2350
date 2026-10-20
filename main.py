@@ -83,6 +83,12 @@ STORAGE_RESERVE_BYTES = 128 * 1024
 stroke_detector = PicoStrokeDetector(min_spm=MIN_SPM, max_spm=MAX_SPM)
 gyro_spm_detector = PicoGyroSpmDetector(min_spm=MIN_SPM, max_spm=GYRO_MAX_SPM)
 
+# The SPM detector was tuned on the column the logs called gyro_x. Until the
+# FIFO overflow fix in mpu6050.read_fifo(), every value was filed two places
+# off, and that column really held accelerometer Y in gyro units. Feeding it
+# accel Y scaled the same way keeps it on exactly the numbers it was tuned on.
+SPM_SIGNAL_SCALE = MPU6050.ACCEL_SCALE / MPU6050.GYRO_SCALE
+
 
 def calculate_accel_magnitude(accel_data):
     x = accel_data.get("x", 0.0)
@@ -91,7 +97,7 @@ def calculate_accel_magnitude(accel_data):
     return (x**2 + y**2 + z**2) ** 0.5
 
 
-def detect_stroke(accel_data, gyro_data, current_time_ms):
+def detect_stroke(accel_data, current_time_ms):
     accel_x = accel_data.get("x", 0.0)
     accel_y = accel_data.get("y", 0.0)
     accel_z = accel_data.get("z", 0.0)
@@ -99,7 +105,7 @@ def detect_stroke(accel_data, gyro_data, current_time_ms):
     if stroke_detector.exit_detected():
         print("Blade exit detected")
 
-    gyro_catch_detected = gyro_spm_detector.update(gyro_data.get("x", 0.0), current_time_ms)
+    gyro_catch_detected = gyro_spm_detector.update(accel_y * SPM_SIGNAL_SCALE, current_time_ms)
     if gyro_catch_detected:
         spm_value = gyro_spm_detector.get_spm()
         if spm_value > 0:
@@ -331,6 +337,15 @@ last_gps_logged_time = None  # GPS time of the last fix written as a G row
 last_storage_check_ms = last_lcd_ms
 first_fix_seen = False  # sticky: set once on the first real fix, never cleared
 
+# Startup (SD, GPS config) takes longer than the 0.85 s the FIFO holds, so it
+# has overflowed by now. Start the loop on an empty, aligned FIFO.
+fifo_overflows_seen = 0
+if mpu:
+    try:
+        mpu.reset_fifo()
+    except OSError as e:
+        print("MPU FIFO reset failed:", e)
+
 while True:
     # Read GPS - bounded to prevent blocking
     for _ in range(GPS_MAX_READS_PER_LOOP):
@@ -373,6 +388,9 @@ while True:
         except OSError as e:
             print("MPU I2C error:", e)
             samples = []
+        if mpu.fifo_overflows != fifo_overflows_seen:
+            fifo_overflows_seen = mpu.fifo_overflows
+            print("MPU FIFO overflowed (loop stalled > 0.85 s): reset, samples lost")
         if samples:
             # The newest sample in the FIFO was captured at ~now_ms and the
             # batch is evenly spaced at the configured rate, so timestamp
@@ -384,7 +402,7 @@ while True:
             batch_start_ms = utime.ticks_add(now_ms, -(len(samples) - 1) * ACCEL_LOG_INTERVAL_MS)
             for i, sample in enumerate(samples):
                 ts = utime.ticks_add(batch_start_ms, i * ACCEL_LOG_INTERVAL_MS)
-                stroke_flag = detect_stroke(sample['accel'], sample['gyro'], ts)
+                stroke_flag = detect_stroke(sample['accel'], ts)
                 if logger.events_log_file:
                     try:
                         logger.events_log_file.write(logger.log_accel_row(

@@ -113,6 +113,24 @@ catch that ended the stroke — the stroke covers
 select `record_type == 'S'`; the `stroke_flag` column on `A` rows marks only
 which 100 Hz sample a catch fired on.
 
+### Logs recorded before the IMU FIFO fix
+
+Until October 2026 the MPU6050 FIFO overflowed during startup, and every
+`A` row after it was read two values off:
+
+| Logged column | Actually is |
+|---|---|
+| `accel_x`, `accel_y` | gyro Y, gyro Z (scaled as g) |
+| `accel_z` | accel X |
+| `gyro_x`, `gyro_y` | accel Y, accel Z (scaled as °/s, i.e. g × 125) |
+| `gyro_z` | gyro X |
+
+To tell an old log from a new one, look at the three logged accelerometer
+columns. In a correct log their magnitude is ~1 g. In a shifted log it is
+~0.1 g, and `accel_z`, `gyro_x × 131/16384` and `gyro_y × 131/16384`
+together make the ~1 g instead. The `S` rows of old logs were computed from
+the shifted columns and carry no meaning.
+
 ## Future development
 
 - **Proper mounting and enclosure.** The prototype has no enclosure yet and
