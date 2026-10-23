@@ -117,13 +117,11 @@ the rest of the stroke.
 | `gps.py` | NMEA parsing, UBX configuration, distance and rowing time |
 | `pace.py` | LCD pace: mean GPS speed over the last 2 strokes, updated at each catch |
 | `mpu6050.py` | Accelerometer/gyro driver with FIFO sampling |
-| `gyro_stroke_detection.py` | SPM: stroke detection from the boat's fore-aft acceleration (axes set by `SPM_AXIS_WEIGHTS`, see above). Named "gyro" because the logs mislabelled its original input, see below |
-| `stroke_detection.py` | Catch/exit durations and stroke shape for `S` rows (currently disabled in `main.py`) |
+| `gyro_stroke_detection.py` | SPM: stroke detection from the boat's fore-aft acceleration (axes set by `SPM_AXIS_WEIGHTS`, see above). Named "gyro" because the logs mislabelled its original input (see its docstring) |
 | `logger.py` | CSV row builders and log-file naming |
 | `display.py` | LCD text formatting helpers |
 | `i2c_lcd.py`, `lcd_api.py` | HD44780-over-PCF8574 LCD driver |
 | `flash_logs.py` | Utility: list and delete fallback logs from Pico flash |
-| `gps_baud_scan.py` | Utility: find the GPS module's baud rate |
 
 ## Deploying
 
@@ -149,12 +147,13 @@ Rows are tagged by `record_type` in the first column:
 |------|------|---------|
 | `A` | 100 Hz | Accelerometer, gyroscope, stroke flag |
 | `G` | 5 Hz (every GPS fix) | Position, speed, SPM, distance, satellites, HDOP |
-| `S` | Per stroke | **Not written at the moment.** Stroke duration, SPM, catch/exit transient durations, stroke shape |
 
 Every row is the full width of the header; each type fills the columns that
 belong to it and leaves the rest empty. No column means two different things
 depending on the row type, so `record_type` is the only thing you need to
-switch on.
+switch on. The last eight columns (`catch_duration_ms` to
+`stroke_duration_ms`) belonged to per-stroke `S` rows from a stroke detector
+since removed, and are always empty.
 
 The firmware computes SPM only. `stroke_flag` on `A` rows marks the sample
 on which the SPM detector found a catch; any further stroke analysis is done
@@ -162,41 +161,9 @@ in OpenCoxUI from the raw `A` rows. The detector finds the sharp rise in the
 drive, so the flag sits ~1 s after the real catch (the deceleration dip), by
 the same amount every stroke.
 
-`S` rows are disabled (commented out in `main.py`, kept to revisit). They
-came from `PicoStrokeDetector`, which only ever ran on the shifted IMU
-columns described below, so they never meant anything. When they were
-written, an `S` row came when a stroke completed: because a stroke's period
-is only known once the *next* catch arrives, `uptime_ms` on an `S` row is the
-catch that ended the stroke — the stroke covers
-`uptime_ms - stroke_duration_ms` to `uptime_ms`.
-
-### Logs recorded before the IMU FIFO fix
-
-Until October 2026 the MPU6050 FIFO overflowed during startup, and every
-`A` row after it was read two values off:
-
-| Logged column | Actually is |
-|---|---|
-| `accel_x`, `accel_y` | gyro Y, gyro Z (scaled as g) |
-| `accel_z` | accel X |
-| `gyro_x`, `gyro_y` | accel Y, accel Z (scaled as °/s, i.e. g × 125) |
-| `gyro_z` | gyro X |
-
-To tell an old log from a new one, look at the three logged accelerometer
-columns. In a correct log their magnitude is ~1 g. In a shifted log it is
-~0.1 g, and `accel_z`, `gyro_x × 131/16384` and `gyro_y × 131/16384`
-together make the ~1 g instead. The `S` rows of old logs were computed from
-the shifted columns and carry no meaning, and their `stroke_flag` came from
-that same detector, not from the SPM detector.
-
-The SPM detector ("gyro") was always fed the logged `gyro_x` column, which
-in these logs was accelerometer Y. That is the signal it was found and tuned
-on. The fixed firmware feeds it the fore-aft acceleration instead (Y and Z,
-see "Mounting and the SPM axis"), in the same units, which misses fewer
-strokes. With the boat still, the logged `gyro_x` and `gyro_y` read a steady
-−76 and +96 °/s (rowing_log003). A gyro on a still boat reads ~0, but
-converted to g those values are −0.61 and +0.77 g, which with `accel_z` make
-gravity.
+There is no backward compatibility: logs from earlier firmware (shifted IMU
+columns, `S` rows) were converted to this format once, in October 2026, and
+the conversion code removed.
 
 ## Future development
 
@@ -219,14 +186,13 @@ gravity.
 
   Offline, this gave 36° in the Y-Z plane for rowing_log003, close to the
   nominal 40°.
-- **Pass the board's settings to the analysis software.** OpenCoxUI keeps
-  its own copy of `SPM_AXIS_WEIGHTS` that must match `main.py`, and it tells
-  log versions apart by inspecting the data (the gravity check for the IMU
-  column fix, point spacing for the GPS rate). If the saving or transmission
-  of the data is revised, the log should carry this itself: firmware
-  version, `SPM_AXIS_WEIGHTS` (or the computed axis), GPS rate, IMU column
-  layout. OpenCoxUI checks the CSV header strictly, so that change has to be
-  made in both repos together.
+- **Write the board's settings into the log.** Nothing in a log says which
+  firmware or mounting recorded it: OpenCoxUI's `rowing_log.csv`, for one,
+  was recorded with the board tilted the other way, along (0, 0.875,
+  −0.485). If the saving or transmission of the data is revised, the log
+  should carry the firmware version, `SPM_AXIS_WEIGHTS` (or the computed
+  axis) and the GPS rate. OpenCoxUI checks the CSV header strictly, so that
+  change has to be made in both repos together.
 
 ## License
 

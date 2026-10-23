@@ -18,29 +18,6 @@ def format_rowing_time(seconds):
     return "TIME:%02d:%02d:%02d" % (hours, minutes, seconds)
 
 
-def trim_number(value):
-    text = "%.2f" % value
-    if text.startswith("-0"):
-        text = "-" + text[2:]
-    elif text.startswith("0"):
-        text = text[1:]
-    return text
-
-
-def format_accel(accel):
-    return "A x%s y%s z%s" % (
-        trim_number(accel.get("x", 0.0)),
-        trim_number(accel.get("y", 0.0)),
-        trim_number(accel.get("z", 0.0)),
-    )
-
-
-def format_speed(speed_ms):
-    if speed_ms is None:
-        return "S:--"
-    return "S:%04.2f" % speed_ms
-
-
 def format_spm(spm):
     if spm <= 0:
         return "SPM:--"
@@ -59,13 +36,3 @@ def format_pace(speed_ms):
     # turns 2:59.8 into "2:60.0" instead of "3:00.0".
     halves = int(round(1000.0 / speed_ms))
     return "PACE:%d:%02d.%d/500m" % (halves // 120, (halves // 2) % 60, 5 * (halves % 2))
-
-
-def format_distance(meters):
-    if meters < 0:
-        return "D:--"
-    if meters < 1000:
-        return "D:%dM" % int(meters)
-    km = int(meters // 1000)
-    m = int(meters % 1000)
-    return "D:%d.%03dK" % (km, m)

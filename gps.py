@@ -18,8 +18,7 @@ gps_lat = None
 gps_lon = None
 gps_time = None
 gps_date = None
-gps_speed = None        # Speed in knots from RMC or VTG
-gps_speed_ms = None     # Speed converted to m/s
+gps_speed_ms = None     # Speed over ground (RMC) in m/s
 gps_course = None       # Course over ground in degrees
 gps_hdop = None         # Horizontal Dilution of Precision
 gps_last_sentence = ""
@@ -27,12 +26,7 @@ gps_rx_ms = 0
 gps_sentence_count = 0   # sentences that passed their NMEA checksum
 gps_bad_sentence_count = 0  # sentences rejected by the checksum (truncation/corruption)
 gps_raw_byte_count = 0  # total bytes ever read from the GPS UART, valid or not
-gps_last_print_ms = 0
 gps_seen_data = False
-gps_lost_reported = False
-stopped = True
-last_speed_update_ms = 0
-speed_update_count = 0
 
 # Distance tracking
 total_distance_m = 0.0
@@ -193,9 +187,7 @@ def build_cfg_rate_packet(update_hz):
 def update_gps_state(sentence):
     global gps_fix, gps_quality, gps_sats, gps_sats_in_view, gps_lat, gps_lon
     global gps_rx_ms, gps_sentence_count, gps_bad_sentence_count, gps_last_sentence
-    global gps_seen_data, gps_lost_reported, stopped
-    global gps_time, gps_date, gps_speed, gps_speed_ms
-    global gps_course, gps_hdop, speed_update_count, last_speed_update_ms
+    global gps_seen_data, gps_time, gps_date, gps_speed_ms, gps_course, gps_hdop
 
     if not sentence.startswith("$"):
         return
@@ -210,13 +202,15 @@ def update_gps_state(sentence):
     gps_rx_ms = utime.ticks_ms()
     if not gps_seen_data:
         gps_seen_data = True
-        gps_lost_reported = False
         print("GPS data received")
     parts = sentence.split(",")
     if len(parts) < 2:
         return
     message_type = parts[0][3:]
 
+    # Only RMC, GGA and GSV are parsed: main.py switches GSA, VTG and GLL
+    # off, since they only repeat what RMC and GGA carry. Until that config
+    # is applied they still arrive, and are ignored.
     if message_type == "GGA" and len(parts) >= 8:
         gps_quality = parts[6] or gps_quality
         gps_sats = parts[7] or gps_sats
@@ -228,7 +222,6 @@ def update_gps_state(sentence):
             gps_lon = lon
         gps_fix = parts[6] not in ("", "0")
         gps_time = parse_gps_time(parts[1] if len(parts) > 1 else None)
-        # GGA carries HDOP too, so it still updates with GSA switched off.
         hdop = parse_nmea_float(parts[8] if len(parts) > 8 else None)
         if hdop is not None:
             gps_hdop = hdop
@@ -248,15 +241,10 @@ def update_gps_state(sentence):
         gps_date = parse_gps_date(parts[9] if len(parts) > 9 else None)
         speed_knots = parse_nmea_float(parts[7] if len(parts) > 7 else None)
         if speed_knots is not None:
-            gps_speed = speed_knots
             gps_speed_ms = speed_knots * 0.514444
-            speed_update_count += 1
-            last_speed_update_ms = utime.ticks_ms()
-            # Only RMC feeds the history: VTG repeats the same fix's speed,
-            # and would count every fix twice.
             if parts[2] == "A" and gps_time is not None:
                 record_speed(gps_time, gps_speed_ms)
-        # Course over ground, so it still updates with VTG switched off.
+        # Course over ground.
         course = parse_nmea_float(parts[8] if len(parts) > 8 else None)
         if course is not None:
             gps_course = course
@@ -268,42 +256,6 @@ def update_gps_state(sentence):
         # last. In view is the useful number while acquiring: it climbs long
         # before the fix, so it tells you the receiver is making progress.
         gps_sats_in_view = parts[3] or gps_sats_in_view
-
-    elif message_type == "GLL" and len(parts) >= 7:
-        lat = parse_nmea_coordinate(parts[1], parts[2])
-        lon = parse_nmea_coordinate(parts[3], parts[4])
-        if lat is not None:
-            gps_lat = lat
-        if lon is not None:
-            gps_lon = lon
-        gps_time = parse_gps_time(parts[5] if len(parts) > 5 else None)
-        status = parts[6] if len(parts) > 6 else ""
-        if status == "A":
-            gps_fix = True
-        elif status == "V":
-            gps_fix = False
-
-    elif message_type == "GSA" and len(parts) >= 17:
-        # parts[15] is PDOP, parts[16] is HDOP, parts[17] is VDOP.
-        if parts[16]:
-            try:
-                gps_hdop = float(parts[16])
-            except ValueError:
-                pass
-
-    elif message_type == "VTG" and len(parts) >= 7:
-        speed_knots = parse_nmea_float(parts[5] if len(parts) > 5 else None)
-        speed_kmh = parse_nmea_float(parts[7] if len(parts) > 7 else None)
-        if speed_knots is None and speed_kmh is not None:
-            speed_knots = speed_kmh / 1.852
-        if speed_knots is not None:
-            gps_speed = speed_knots
-            gps_speed_ms = speed_knots * 0.514444
-            speed_update_count += 1
-            last_speed_update_ms = utime.ticks_ms()
-        course = parse_nmea_float(parts[1] if len(parts) > 1 else None)
-        if course is not None:
-            gps_course = course
 
 
 def gps_feed_bytes(chunk):
@@ -456,19 +408,6 @@ def format_course(course):
     if course is None:
         return "--"
     return "%.1f\u00b0" % course
-
-
-def get_gps_timestamp():
-    return gps_time
-
-
-def format_gps_timestamp():
-    if gps_time is None:
-        return "TIME: --"
-    hours = int(gps_time // 3600)
-    minutes = int((gps_time % 3600) // 60)
-    seconds = int(gps_time % 60)
-    return "TIME: %02d:%02d:%02d" % (hours, minutes, seconds)
 
 
 # ---------------------------------------------------------------------------

@@ -4,7 +4,6 @@ import sdcard
 import os
 from mpu6050 import MPU6050
 from i2c_lcd import I2cLcd
-# from stroke_detection import PicoStrokeDetector  # disabled: see "Stroke detection"
 from gyro_stroke_detection import PicoGyroSpmDetector
 from pace import StrokePace
 import gps
@@ -44,13 +43,8 @@ GPS_MAX_READS_PER_LOOP = 4
 GPS_READ_CHUNK_BYTES = 64
 
 MIN_SPM = 14
-# Only used by the disabled PicoStrokeDetector (see "Stroke detection"):
-# MAX_SPM = 55
-# STROKE_MAX_INTERVAL_MS = 60000 / MIN_SPM  # ~4286 ms at 14 SPM
-
-# Separate, tighter cap for the SPM detector: at the old detector's 55, a
-# mid-cycle peak misclassified as "big" 1.1-1.2s after a real catch still
-# passed the resulting min-interval sanity check (implying ~52-55 SPM).
+# At 55, a mid-cycle peak misclassified as "big" 1.1-1.2 s after a real catch
+# still passed the detector's min-interval sanity check (implying ~52-55 SPM).
 SPM_MAX = 50
 
 # Accelerometer axes the SPM detector reads, as weights (x, y, z) on the
@@ -62,9 +56,8 @@ SPM_MAX = 50
 # A single axis is e.g. (0, 1, 0); any mix of two or all three axes works,
 # and a negative weight flips an axis. The weights are normalised, so
 # (0, 1, 1) means 45 deg between Y and Z. See the README, "Mounting and the
-# SPM axis". OpenCoxUI's imu_layout.py has its own copy that must match; the
-# README's "Future development" has the idea of computing these instead and
-# writing them into the log.
+# SPM axis". The README's "Future development" has the idea of computing
+# these instead and writing them into the log.
 SPM_AXIS_WEIGHTS = (0.0, 0.766, 0.643)
 
 # Below this the boat is drifting on the current or manoeuvring, not rowing.
@@ -94,13 +87,8 @@ STORAGE_RESERVE_BYTES = 128 * 1024
 # at the catch and a sharp rise in the drive, so it gives an accurate stroke
 # period. Despite the name it has never used the gyroscope (see
 # gyro_stroke_detection.py). Its catches are also what the A rows'
-# stroke_flag marks.
-#
-# PicoStrokeDetector (catch/exit durations and stroke shape, written as S
-# rows) is disabled. It only ever ran on the shifted IMU columns, so its S
-# rows meant nothing, and any analysis beyond SPM now happens in OpenCoxUI
-# from the raw A rows. Commented out rather than deleted, to revisit later.
-# stroke_detector = PicoStrokeDetector(min_spm=MIN_SPM, max_spm=MAX_SPM)
+# stroke_flag marks, and any analysis beyond SPM happens in OpenCoxUI from
+# the raw A rows.
 spm_detector = PicoGyroSpmDetector(min_spm=MIN_SPM, max_spm=SPM_MAX)
 stroke_pace = StrokePace(PACE_AVG_STROKES, spm_detector.max_interval_ms,
                          PACE_FALLBACK_WINDOW_S, PACE_FALLBACK_INTERVAL_MS)
@@ -116,23 +104,11 @@ if _spm_axis_norm == 0:
 SPM_AXIS = tuple(w / _spm_axis_norm * SPM_SIGNAL_SCALE for w in SPM_AXIS_WEIGHTS)
 
 
-def calculate_accel_magnitude(accel_data):
-    x = accel_data.get("x", 0.0)
-    y = accel_data.get("y", 0.0)
-    z = accel_data.get("z", 0.0)
-    return (x**2 + y**2 + z**2) ** 0.5
-
-
 def detect_stroke(accel_data, current_time_ms):
     """Feed one sample to the SPM detector; True when it completed a catch."""
     accel_x = accel_data.get("x", 0.0)
     accel_y = accel_data.get("y", 0.0)
     accel_z = accel_data.get("z", 0.0)
-    # Disabled with PicoStrokeDetector (see "Stroke detection"):
-    # stroke_catch_detected = stroke_detector.detect_stroke(accel_x, accel_y, accel_z, current_time_ms)
-    # if stroke_detector.exit_detected():
-    #     print("Blade exit detected")
-
     fore_aft = SPM_AXIS[0] * accel_x + SPM_AXIS[1] * accel_y + SPM_AXIS[2] * accel_z
     catch_detected = spm_detector.update(fore_aft, current_time_ms)
     if catch_detected:
@@ -147,10 +123,6 @@ def detect_stroke(accel_data, current_time_ms):
 
 def get_spm():
     return spm_detector.get_spm()
-
-
-def get_adaptive_threshold():
-    return 1.0
 
 
 def rowing_speed_ms(speed_ms):
@@ -188,7 +160,7 @@ try:
     mpu = MPU6050(mpu_i2c, sample_rate_hz=MPU_SAMPLE_RATE_HZ, dlpf_cfg=MPU_DLPF_CFG)
     print("MPU6050 initialized successfully.")
     print("MPU6050 sample rate: %.1fHz (DLPF=%d)" % (mpu.sample_rate_hz, mpu.dlpf_cfg))
-    print("Stroke detection ready (catch/exit acceleration-change detection).")
+    print("SPM detection ready (fore-aft acceleration).")
 except Exception as e:
     mpu = None
     print("MPU6050 initialization failed:", e)
@@ -318,10 +290,10 @@ print("GPS waiting for data...")
 # Sentences per navigation solution (CFG-MSG counts fixes, not seconds).
 # RMC carries time, position, speed and course, so it comes with every fix.
 # GGA adds fix quality, satellites and HDOP once a second, and GSV
-# (satellites in view, only used by the REPL status line) every 5 s. GSA and
-# VTG only repeated what GGA and RMC carry, and nothing parses GLL. At 5 Hz
-# this is ~480 bytes/s, half of what 9600 baud carries; the old full set at
-# 5 Hz would not have fitted at all.
+# (satellites in view, only used by the REPL status line) every 5 s. GSA,
+# VTG and GLL only repeat what RMC and GGA carry, and gps.py doesn't parse
+# them. At 5 Hz this is ~480 bytes/s, half of what 9600 baud carries; the
+# old full set at 5 Hz would not have fitted at all.
 GPS_NMEA_RATES = (
     (gps.NMEA_MSG_RMC, 1),
     (gps.NMEA_MSG_GGA, GPS_UPDATE_HZ),
@@ -431,36 +403,17 @@ while True:
                         logger.events_log_file.write(logger.log_accel_row(
                             ts, sample['accel'], sample['gyro'], 1 if stroke_flag else 0
                         ))
-                        # S rows, disabled with PicoStrokeDetector (see
-                        # "Stroke detection"). This catch closed the previous
-                        # stroke, so its metrics are now final: emit them as
-                        # one S row rather than smearing them across
-                        # whichever A rows each value happened to become
-                        # available on.
-                        # if stroke_detector.stroke_record_available():
-                        #     logger.events_log_file.write(logger.log_stroke_row(
-                        #         ts, stroke_detector.get_stroke_record()
-                        #     ))
                     except OSError as e:
                         print("Log write error:", e)
                         logger.events_log_file = None
                         logging_started = False
                         logger.sd_status = "KO"
                         switch_to_flash_log()
-            # PicoStrokeDetector's timeout reset, disabled with it (see
-            # "Stroke detection"). The timeout is measured against the
-            # newest sample, which is now_ms. The old latest_ts
-            # double-counted: last_accel_ms had already been advanced by
-            # the whole batch before another (len - 1) intervals were added
-            # on top.
-            # if stroke_detector.last_stroke_time_ms > 0 and utime.ticks_diff(now_ms, stroke_detector.last_stroke_time_ms) > STROKE_MAX_INTERVAL_MS:
-            #     stroke_detector.reset()
-            # spm_detector does NOT get the same treatment: its
-            # _handle_catch already clears stroke_intervals/current_spm the
-            # moment a too-long gap is seen, and its adaptive big/small peak
+            # No timeout reset for spm_detector: it clears its SPM itself
+            # once a stroke is overdue, and its adaptive big/small peak
             # levels should carry over across a brief pause rather than
             # being wiped and forced to re-bootstrap on every stop.
-    
+
     # Distance and rowing time, in one-second steps even at 5 Hz. Gated on
     # the raw GPS speed, not a smoothed one: in logs 004 and 005 it dipped
     # below 1 m/s on only 5 of ~7700 seconds of steady rowing, so the dips
