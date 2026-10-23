@@ -356,7 +356,6 @@ setup_session_log()
 # Main loop
 # ---------------------------------------------------------------------------
 last_lcd_ms = utime.ticks_ms()
-run_start_ms = last_lcd_ms
 last_flush_ms = last_lcd_ms
 last_gps_logged_time = None  # GPS time of the last fix written as a G row
 last_storage_check_ms = last_lcd_ms
@@ -463,10 +462,10 @@ while True:
             # levels should carry over across a brief pause rather than
             # being wiped and forced to re-bootstrap on every stop.
     
-    # Distance, in one-second steps even at 5 Hz. Gated on the raw GPS speed,
-    # not a smoothed one: in logs 004 and 005 it dipped below 1 m/s on only
-    # 5 of ~7700 seconds of steady rowing, so the dips within a stroke don't
-    # cost any real distance.
+    # Distance and rowing time, in one-second steps even at 5 Hz. Gated on
+    # the raw GPS speed, not a smoothed one: in logs 004 and 005 it dipped
+    # below 1 m/s on only 5 of ~7700 seconds of steady rowing, so the dips
+    # within a stroke don't cost any real distance or time.
     if has_gps_fix:
         gps.calculate_distance_traveled(
             rowing_speed_ms(gps.gps_speed_ms) is not None, DISTANCE_UPDATE_INTERVAL_MS / 1000.0)
@@ -503,8 +502,10 @@ while True:
             lcd.putstr(display.fit_line("%s DIST:%.0fm" % (display.format_spm(get_spm()), gps.total_distance_m or 0)))
             lcd.move_to(0, 2)
             lcd.putstr(display.fit_line(display.format_pace(pace_speed_ms)))
+            # Rowing time, not time since power-on: it only runs while the
+            # distance does (see "Distance" above).
             lcd.move_to(0, 3)
-            lcd.putstr(display.fit_line(display.format_uptime(utime.ticks_diff(now_ms, run_start_ms))))
+            lcd.putstr(display.fit_line(display.format_rowing_time(gps.total_rowing_s)))
         except OSError as e:
             print("LCD I2C error:", e)
 

@@ -36,6 +36,7 @@ speed_update_count = 0
 
 # Distance tracking
 total_distance_m = 0.0
+total_rowing_s = 0.0    # GPS time covered by the steps added to total_distance_m
 last_gps_lat = None
 last_gps_lon = None
 last_gps_time = None
@@ -342,16 +343,17 @@ def gps_feed_bytes(chunk):
 def calculate_distance_traveled(rowing, min_step_s=0.0):
     """Move the distance baseline to the current position.
 
-    The step is only added to total_distance_m when rowing. The baseline
-    moves either way: if it stayed put while drifting on the current or
-    manoeuvring, all of that would be added in one jump on the first step
+    The step is only added to total_distance_m when rowing, and its duration
+    to total_rowing_s, so the two always cover the same stretches. The
+    baseline moves either way: if it stayed put while drifting on the current
+    or manoeuvring, all of that would be added in one jump on the first step
     after rowing resumed.
 
     No step is taken until the fix is min_step_s newer than the baseline.
     Summing five 0.2 s steps a second would add every fix's position jitter
     into the distance.
     """
-    global total_distance_m, last_gps_lat, last_gps_lon, last_gps_time
+    global total_distance_m, total_rowing_s, last_gps_lat, last_gps_lon, last_gps_time
     if gps_lat is None or gps_lon is None:
         return total_distance_m
     # 0.05 s of slack: fix times are float sums, so 1.0 s can come out as
@@ -369,6 +371,9 @@ def calculate_distance_traveled(rowing, min_step_s=0.0):
         a = max(0.0, min(1.0, a))  # Clamp against float precision drift
         c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
         total_distance_m += 6371000 * c
+        # A negative gap (midnight rollover) adds no time.
+        if gps_time is not None and last_gps_time is not None and gps_time > last_gps_time:
+            total_rowing_s += gps_time - last_gps_time
     last_gps_lat = gps_lat
     last_gps_lon = gps_lon
     last_gps_time = gps_time

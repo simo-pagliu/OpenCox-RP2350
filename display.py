@@ -10,8 +10,8 @@ def fit_line(text, width=20):
     return text + (" " * (width - len(text)))
 
 
-def format_uptime(ms):
-    total_seconds = ms // 1000
+def format_rowing_time(seconds):
+    total_seconds = int(seconds)
     hours = total_seconds // 3600
     minutes = (total_seconds % 3600) // 60
     seconds = total_seconds % 60
