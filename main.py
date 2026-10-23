@@ -87,7 +87,7 @@ STORAGE_RESERVE_BYTES = 128 * 1024
 # at the catch and a sharp rise in the drive, so it gives an accurate stroke
 # period. Despite the name it has never used the gyroscope (see
 # gyro_stroke_detection.py). Its catches are also what the A rows'
-# stroke_flag marks, and any analysis beyond SPM happens in OpenCoxUI from
+# stroke_flag marks, and any analysis beyond SPM happens in OpenCox-WebUI from
 # the raw A rows.
 spm_detector = PicoGyroSpmDetector(min_spm=MIN_SPM, max_spm=SPM_MAX)
 stroke_pace = StrokePace(PACE_AVG_STROKES, spm_detector.max_interval_ms,

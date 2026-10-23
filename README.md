@@ -10,7 +10,7 @@ Part of [OpenCox](https://github.com/simo-pagliu/OpenCox):
 | Repo | Contents |
 |------|----------|
 | **OpenCox-RP2350** (this one) | Firmware for the logger |
-| [OpenCoxUI](https://github.com/simo-pagliu/OpenCoxUI) | Web page that analyses the logs |
+| [OpenCox-WebUI](https://github.com/simo-pagliu/OpenCox-WebUI) | Web page that analyses the logs |
 
 ## Features
 
@@ -119,7 +119,7 @@ no deceleration at the catch to detect), and the per-stroke pace one stroke
 later. Until then the pace shows the 5-second average.
 
 To analyse a session, take the card out and open its `rowing_logNNN.csv` in
-[OpenCoxUI](https://github.com/simo-pagliu/OpenCoxUI). The Pico's flash holds
+[OpenCox-WebUI](https://github.com/simo-pagliu/OpenCox-WebUI). The Pico's flash holds
 only about 2.5 MB, so a log without a card fills it within minutes; the
 firmware stops before it is full.
 
@@ -235,7 +235,7 @@ the same amount on every stroke.
   the strongest acceleration while rowing.
 - **Write the logger's settings into the log**: firmware version,
   `SPM_AXIS_WEIGHTS` and GPS rate, so analysis software knows how a log was
-  recorded. OpenCoxUI checks the CSV header strictly, so this changes both
+  recorded. OpenCox-WebUI checks the CSV header strictly, so this changes both
   repositories together.
 - **GPS receiver tuning** for use on water: the dynamic platform model and
   the satellite elevation mask.
