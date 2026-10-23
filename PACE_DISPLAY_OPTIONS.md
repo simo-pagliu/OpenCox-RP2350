@@ -1,7 +1,8 @@
 # Pace display — what's wrong and how to fix it
 
-Working notes on the pace and SPM shown on the LCD. Nothing here is
-implemented yet. **The agreed plan is in section 6.**
+Working notes on the pace and SPM shown on the LCD. **The plan agreed on
+19/10 is in section 6** (implemented on `dev`), and what changed after the
+log 006 session in section 7.
 
 **Updated after `rowing_log003.csv` (19/10)**: branch firmware, 67 min mostly
 at 18–20 SPM, and one standing start to 39 SPM near the end (minute 54).
@@ -460,7 +461,26 @@ for 5 Hz (Option A: long at low rate, short at high rate, a short window
 right after a stop). Or change approach: GPS + accelerometer (Option D),
 which becomes realistic once the IMU data is correct.
 
-## 7. Branches
+## 7. After log 006 (23/10): pace per stroke
+
+Firmware `dev` at `2a6b937`: 5 Hz, fixed IMU columns, SPM from the median of
+3 strokes along the fore-aft axis, pace from a 2-stroke time window.
+
+- **SPM: right as it is.** Leave it.
+- **5 Hz is real** (93% of fixes arrive), and it shows the boat surging
+  within every stroke: a median 0.46 m/s peak to peak, against ~0.18 at 1 Hz.
+- **The LCD pace was readable but distracting**: the time window slid with
+  every fix and the shown value changed 116 times a minute in steady rowing.
+- **Now (`pace.py`)**: the mean GPS speed over the last 2 strokes, catch to
+  catch, set at each catch and shown to the half second. ~20 changes a
+  minute, and the 28 SPM piece in log 006 shows up as fast as before. With no
+  catch for a stroke at 14 SPM, the plain 5 s average, once a second.
+- **The LCD time counts rowing only**, on the same steps as the distance.
+- **OpenCoxUI** gets the same per-stroke pace (one value per stroke, not
+  averaged over 2) in place of pace from position steps, which at 5 Hz were
+  mostly position jitter.
+
+## 8. Branches
 
 - `main` has the distance gate (tested on the water and working).
 - `dev` is where new features are tested. It holds everything above plus

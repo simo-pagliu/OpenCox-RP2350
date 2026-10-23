@@ -48,13 +48,17 @@ def format_spm(spm):
 
 
 def format_pace(speed_ms):
-    """Format pace as m:ss.t per 500 m."""
+    """Format pace per 500 m as m:ss.0 or m:ss.5, to the half second.
+
+    One stroke moves the pace by ~5 s, so tenths are noise; whole seconds
+    would lose too much.
+    """
     if speed_ms is None or speed_ms <= 0:
         return "PACE:--"
-    # Round once, in whole tenths: rounding the seconds on their own turns
-    # 2:59.97 into "2:60.0" instead of "3:00.0".
-    tenths = int(round(5000.0 / speed_ms))
-    return "PACE:%d:%02d.%d/500m" % (tenths // 600, (tenths // 10) % 60, tenths % 10)
+    # Round once, in whole half seconds: rounding the seconds on their own
+    # turns 2:59.8 into "2:60.0" instead of "3:00.0".
+    halves = int(round(1000.0 / speed_ms))
+    return "PACE:%d:%02d.%d/500m" % (halves // 120, (halves // 2) % 60, 5 * (halves % 2))
 
 
 def format_distance(meters):

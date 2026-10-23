@@ -6,6 +6,7 @@ from mpu6050 import MPU6050
 from i2c_lcd import I2cLcd
 # from stroke_detection import PicoStrokeDetector  # disabled: see "Stroke detection"
 from gyro_stroke_detection import PicoGyroSpmDetector
+from pace import StrokePace
 import gps
 import logger
 import display
@@ -69,16 +70,17 @@ SPM_AXIS_WEIGHTS = (0.0, 0.766, 0.643)
 # Below this the boat is drifting on the current or manoeuvring, not rowing.
 MIN_ROWING_SPEED_MS = 1.0
 
-# The LCD pace averages the GPS speed over the last PACE_AVG_STROKES strokes,
-# converted to seconds at the current SPM and sliding with every fix, so a
-# change in speed is fully shown 2 strokes later at any rate (4 s at 30 SPM,
-# 6 s at 20). The 1 s GPS speed jumps by ~0.33 m/s even at a steady pace, and
-# in logs 004/005 the accelerometer saw almost none of those jumps, so they
-# are mostly receiver error rather than real changes in boat speed.
+# The LCD pace is the mean GPS speed over the last PACE_AVG_STROKES strokes,
+# catch to catch, set at each catch and held until the next (see pace.py).
+# The old 2-stroke time window, sliding with every fix, changed the shown
+# pace 116 times a minute in log 006; this changes it ~20 times, once per
+# stroke, and reaches the pace of a start as fast. PACE_AVG_STROKES strokes
+# at MIN_SPM must fit in gps.SPEED_HISTORY_S (2 at 14 SPM: 8.6 s of 10).
 PACE_AVG_STROKES = 2
-PACE_AVG_MIN_S = 3
-PACE_AVG_MAX_S = 8      # must not exceed gps.SPEED_HISTORY_S
-PACE_AVG_DEFAULT_S = 5  # while SPM is unknown
+# Once no catch has come for a stroke at MIN_SPM: the plain average of the
+# last PACE_FALLBACK_WINDOW_S, refreshed every PACE_FALLBACK_INTERVAL_MS.
+PACE_FALLBACK_WINDOW_S = 5
+PACE_FALLBACK_INTERVAL_MS = 1000
 
 ACCEL_LOG_INTERVAL_MS = 10       # 100 Hz
 DISTANCE_UPDATE_INTERVAL_MS = 1000  # one distance step per second, not per fix
@@ -100,6 +102,8 @@ STORAGE_RESERVE_BYTES = 128 * 1024
 # from the raw A rows. Commented out rather than deleted, to revisit later.
 # stroke_detector = PicoStrokeDetector(min_spm=MIN_SPM, max_spm=MAX_SPM)
 spm_detector = PicoGyroSpmDetector(min_spm=MIN_SPM, max_spm=SPM_MAX)
+stroke_pace = StrokePace(PACE_AVG_STROKES, spm_detector.max_interval_ms,
+                         PACE_FALLBACK_WINDOW_S, PACE_FALLBACK_INTERVAL_MS)
 
 # The detector's thresholds are in the units it was tuned in, g x 125: until
 # the FIFO overflow fix in mpu6050.read_fifo(), accel Y was filed under
@@ -154,13 +158,6 @@ def rowing_speed_ms(speed_ms):
     if speed_ms is None or speed_ms < MIN_ROWING_SPEED_MS:
         return None
     return speed_ms
-
-
-def pace_window_s():
-    spm = get_spm()
-    if spm <= 0:
-        return PACE_AVG_DEFAULT_S
-    return min(PACE_AVG_MAX_S, max(PACE_AVG_MIN_S, round(PACE_AVG_STROKES * 60.0 / spm)))
 
 
 # ---------------------------------------------------------------------------
@@ -427,6 +424,8 @@ while True:
             for i, sample in enumerate(samples):
                 ts = utime.ticks_add(batch_start_ms, i * ACCEL_LOG_INTERVAL_MS)
                 stroke_flag = detect_stroke(sample['accel'], ts)
+                if stroke_flag:
+                    stroke_pace.catch(ts)
                 if logger.events_log_file:
                     try:
                         logger.events_log_file.write(logger.log_accel_row(
@@ -491,7 +490,8 @@ while True:
     # LCD
     if lcd and utime.ticks_diff(now_ms, last_lcd_ms) >= LCD_INTERVAL_MS:
         last_lcd_ms = now_ms
-        pace_speed_ms = rowing_speed_ms(gps.speed_average_ms(pace_window_s())) if has_gps_fix else None
+        stroke_pace.update(now_ms)
+        pace_speed_ms = rowing_speed_ms(stroke_pace.speed_ms) if has_gps_fix else None
         try:
             # Status values are kept to two letters: the row is exactly 20
             # characters with all three, so "FIX"/"FAIL" pushed the GPS

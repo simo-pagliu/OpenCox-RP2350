@@ -114,7 +114,8 @@ the rest of the stroke.
 |------|---------|
 | `main.py` | Entry point: hardware init, main loop, logging cadence |
 | `sdcard.py` | Official MicroPython SD card driver (micropython-lib) |
-| `gps.py` | NMEA parsing, UBX configuration, distance tracking |
+| `gps.py` | NMEA parsing, UBX configuration, distance and rowing time |
+| `pace.py` | LCD pace: mean GPS speed over the last 2 strokes, updated at each catch |
 | `mpu6050.py` | Accelerometer/gyro driver with FIFO sampling |
 | `gyro_stroke_detection.py` | SPM: stroke detection from the boat's fore-aft acceleration (axes set by `SPM_AXIS_WEIGHTS`, see above). Named "gyro" because the logs mislabelled its original input, see below |
 | `stroke_detection.py` | Catch/exit durations and stroke shape for `S` rows (currently disabled in `main.py`) |

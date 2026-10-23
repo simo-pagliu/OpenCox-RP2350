@@ -42,7 +42,7 @@ last_gps_lon = None
 last_gps_time = None
 
 # Recent speeds for the LCD pace average: (gps_time, speed_ms), one per fix.
-SPEED_HISTORY_S = 10  # longest window speed_average_ms() can average over
+SPEED_HISTORY_S = 10  # longest span speed_average_ms/_between() can average over
 speed_history = []
 
 
@@ -422,6 +422,22 @@ def speed_average_ms(window_s):
         if fix_time > oldest:
             total += speed_ms
             count += 1
+    return total / count
+
+
+def speed_average_between(start_time, end_time):
+    """Mean speed of the fixes after start_time up to end_time, or None.
+
+    Both are fix times, so consecutive spans share no fix.
+    """
+    total = 0.0
+    count = 0
+    for fix_time, speed_ms in speed_history:
+        if start_time < fix_time <= end_time:
+            total += speed_ms
+            count += 1
+    if not count:
+        return None
     return total / count
 
 
