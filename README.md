@@ -121,7 +121,6 @@ the rest of the stroke.
 | `logger.py` | CSV row builders and log-file naming |
 | `display.py` | LCD text formatting helpers |
 | `i2c_lcd.py`, `lcd_api.py` | HD44780-over-PCF8574 LCD driver |
-| `flash_logs.py` | Utility: list and delete fallback logs from Pico flash |
 
 ## Deploying
 
