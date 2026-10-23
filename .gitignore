@@ -6,3 +6,6 @@ __pycache__/
 
 # Obsolete code kept locally for reference, never pushed
 old/
+
+# Local development notes, never pushed
+DEV_NOTES.md

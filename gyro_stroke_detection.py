@@ -11,7 +11,7 @@ real catch, by the same amount every stroke.
 
 Naming: this module and the class are called "gyro" for historical reasons.
 The detector was found and tuned on the column the logs called gyro_x, which
-the MPU6050 FIFO overflow (fixed Oct 2026, see CHANGES_GYRO_SPM.md) had
+the MPU6050 FIFO overflow (fixed Oct 2026, see mpu6050.read_fifo()) had
 filled with accelerometer Y. It was never the gyroscope. main.py scales the
 input to those original units, g x ACCEL_SCALE / GYRO_SCALE (~g x 125), so
 every threshold below is in them: 25 units = 0.2 g.
