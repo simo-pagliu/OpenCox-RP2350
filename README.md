@@ -1,27 +1,42 @@
 # OpenCox RP2350
 
-MicroPython firmware for the OpenCox rowing telemetry logger. Runs on a
-Raspberry Pi Pico 2 W (RP2350) and records synchronised accelerometer, GPS and
-stroke data to a microSD card as CSV.
+MicroPython firmware for OpenCox, a rowing telemetry logger. It runs on a
+Raspberry Pi Pico 2 W (RP2350) mounted in the boat, shows stroke rate,
+distance, pace and rowing time live on a small LCD, and records the
+accelerometer and GPS to a microSD card as CSV for later analysis.
 
 Part of [OpenCox](https://github.com/simo-pagliu/OpenCox):
 
 | Repo | Contents |
 |------|----------|
-| **OpenCox-RP2350** (this one) | Pico 2 W firmware |
-| [OpenCoxUI](https://github.com/simo-pagliu/OpenCoxUI) | Web app and analysis pipeline for the logs |
+| **OpenCox-RP2350** (this one) | Firmware for the logger |
+| [OpenCoxUI](https://github.com/simo-pagliu/OpenCoxUI) | Web page that analyses the logs |
+
+## Features
+
+- **Stroke rate (SPM)** from the boat's fore-aft acceleration: every stroke
+  shows a deep deceleration at the catch and a sharp rise in the drive. SPM
+  is the median of the last 3 stroke intervals.
+- **Pace per 500 m** from the GPS speed, averaged over the last 2 strokes and
+  updated once per stroke, shown to the half second.
+- **Distance and rowing time** that only count while the boat moves at
+  1 m/s or more, so stops and drifting don't inflate them.
+- **Logging** of the accelerometer and gyroscope at 100 Hz and of every GPS
+  fix at 5 Hz, to one CSV file per session on the microSD card. Without a
+  card it logs to the Pico's own flash instead.
 
 ## Hardware
 
 - Raspberry Pi Pico 2 W (RP2350)
 - MPU6050 accelerometer / gyroscope
-- u-blox NEO-6M GPS (GY-NEO6MV2 board) on UART, run at 5 Hz
-- microSD card breakout (SPI), card 32 GB or smaller
-- 20x4 I2C character LCD (optional — the firmware runs without it)
+- u-blox NEO-6M GPS (e.g. a GY-NEO6MV2 board), configured to 5 Hz at startup
+- microSD card breakout (SPI), with a FAT32 card of 32 GB or less
+- 20x4 I2C character LCD with a PCF8574 backpack (optional: the firmware runs
+  without it)
 
 ## Wiring
 
-All signals are on the left-hand side of the board (physical pins 1–20).
+All signals are on the left-hand side of the Pico (physical pins 1–20).
 Power comes from pins 36 and 38 on the right, feeding a 3V3 rail and a GND
 rail that every module connects to.
 
@@ -42,154 +57,188 @@ rail that every module connects to.
 
 ### Pull-up resistors
 
-The SD breakout has no pull-up resistors of its own. Fit 10k from each of
-these lines to the 3V3 rail:
+Many SD breakouts have no pull-up resistors of their own. Fit 10k from each
+of these lines to the 3V3 rail:
 
-- **MISO** (GP8) — the card releases this line whenever CS is high
-- **CS** (GP9) — holds the card deselected while the Pico boots and GP9 is
-  still an input
+- **MISO** (GP8): the card releases this line whenever CS is high.
+- **CS** (GP9): keeps the card deselected while the Pico boots and GP9 is
+  still an input.
 
-Do **not** fit one on CLK. It is host-driven, the SD specification does not
-call for it, and it only adds load once the SPI clock is raised.
+Don't fit one on CLK: it is driven by the Pico, and the SD specification
+doesn't call for it.
 
 ### Notes
 
-- Physical pin 13 is GND, sitting between SD CS (pin 12) and SD CLK (pin 14).
-  Leave it empty; a wire one row off lands on ground and fails silently.
+- Physical pin 13 is GND, between SD CS (pin 12) and SD CLK (pin 14). A wire
+  one row off lands on ground and fails silently.
 - GPS RX goes to the Pico's TX and vice versa.
-- On the Pico 2 W, GP23/24/25/29 belong to the CYW43 wireless chip. Nothing
-  here touches them.
+- On the Pico 2 W, GP23/24/25/29 belong to the wireless chip. Nothing here
+  uses them.
 
-## Mounting and the SPM axis
+## Installation
 
-The board sits on the footrest tilted ~40° about the accelerometer's X axis.
-X points across the boat (side to side), so the boat's direction of travel
-lies in the sensor's Y-Z plane. At rest, gravity reads about
-(0.06, −0.57, 0.78) g on X, Y and Z (rowing_log003).
+1. Install MicroPython for the Raspberry Pi Pico 2 W (the `RPI_PICO2_W`
+   build from [micropython.org](https://micropython.org/download/RPI_PICO2_W/);
+   tested with v1.29.0): hold BOOTSEL while plugging the board in, and copy
+   the `.uf2` file to the drive that appears.
+2. Copy every `.py` file in this repository to the root of the Pico's
+   filesystem, for example with
+   [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html):
 
-SPM is detected from the acceleration along the direction of travel: every
-stroke shows one deep deceleration dip at the catch, then a sharp rise in
-the drive. Which accelerometer axes make up that direction is set in
-`main.py` by `SPM_AXIS_WEIGHTS`, one weight per axis (x, y, z). The detector
-reads `wx·ax + wy·ay + wz·az`. The weights are normalised, so only their
-proportions matter.
+   ```bash
+   mpremote cp *.py :
+   ```
+
+   Thonny or the MicroPico extension for VS Code work too.
+3. Reset the board. `main.py` runs automatically at every power-up.
+
+## Use
+
+Insert the microSD card and power the logger. It starts a new log file at
+every power-up and logs until it is switched off. The LCD shows:
+
+```
+MEM:SD ACC:OK GPS:OK
+SPM:20 DIST:1234m
+PACE:2:05.5/500m
+TIME:00:12:34
+```
+
+| Field | Meaning |
+|-------|---------|
+| `MEM` | `SD`: logging to the card. `OB`: no card, logging to the Pico's flash. `FL`: storage full. `KO`: logging failed |
+| `ACC` | `OK` / `KO`: the MPU6050 was found |
+| `GPS` | `OK`: GPS fix. `NO`: no fix yet |
+| `SPM` | Strokes per minute; `--` when no stroke for a few seconds |
+| `DIST` | Distance rowed, counted while moving at 1 m/s or more |
+| `PACE` | Time per 500 m over the last 2 strokes; when no stroke has been detected for a few seconds, the average of the last 5 s, updated every second |
+| `TIME` | Rowing time, counted like the distance |
+
+From a standing start, SPM appears after a few strokes (the first stroke has
+no deceleration at the catch to detect), and the per-stroke pace one stroke
+later. Until then the pace shows the 5-second average.
+
+To analyse a session, take the card out and open its `rowing_logNNN.csv` in
+[OpenCoxUI](https://github.com/simo-pagliu/OpenCoxUI). The Pico's flash holds
+only about 2.5 MB, so a log without a card fills it within minutes; the
+firmware stops before it is full.
+
+## Configuration
+
+Settings are constants at the top of `main.py`:
+
+| Constant | Default | What it does |
+|----------|---------|--------------|
+| `SPM_AXIS_WEIGHTS` | `(0.0, 0.766, 0.643)` | Accelerometer axes along the boat's direction of travel; depends on how the board is mounted (see below) |
+| `MIN_SPM`, `SPM_MAX` | 14, 50 | Range of plausible stroke rates |
+| `MIN_ROWING_SPEED_MS` | 1.0 | Speed below which distance and time stop counting |
+| `PACE_AVG_STROKES` | 2 | Strokes the LCD pace averages over |
+| `GPS_UPDATE_HZ` | 5 | GPS fix rate (5 Hz is the NEO-6M's maximum) |
+| `MPU_SAMPLE_RATE_HZ` | 100 | Accelerometer and gyroscope sample rate |
+
+Pin assignments are set there too.
+
+### Mounting and the SPM axis
+
+The stroke detector reads the acceleration along the boat's direction of
+travel, built from the accelerometer axes as `wx·ax + wy·ay + wz·az` with the
+weights in `SPM_AXIS_WEIGHTS`. The weights are normalised, so only their
+proportions matter, and a negative weight flips an axis.
+
+The default is for a board on the footrest, tilted about 40° about the
+sensor's X axis, with X across the boat: the direction of travel then lies in
+the sensor's Y-Z plane, at (0, cos 40°, sin 40°).
 
 | Mounting | `SPM_AXIS_WEIGHTS` |
 |---|---|
-| Current: tilted ~40° about X, X across the boat (default) | `(0.0, 0.766, 0.643)` = (0, cos 40°, sin 40°) |
-| Y and Z, angle unknown | `(0, 1, 1)` (45°) |
+| Tilted ~40° about X, X across the boat (default) | `(0.0, 0.766, 0.643)` |
+| Tilted about X, angle unknown | `(0, 1, 1)` |
 | Flat, Y along the boat | `(0, 1, 0)` |
 | Flat, X along the boat | `(1, 0, 0)` |
 | Any other | the direction of travel in sensor axes, e.g. `(0.2, 0.7, 0.6)` |
 
-A negative weight flips an axis. Choose the signs so that the catch shows up
-as a dip, as it does with the current mount; the detector was tuned that
-way. All-zero weights are rejected at startup.
+Choose the signs so that the catch shows up as a dip in the combined signal:
+the detector is tuned for that. All-zero weights are rejected at startup.
 
 To find the weights for a new mounting:
 
-- **From gravity:** with the boat still and level, and X across the boat,
-  the tilt is `atan2(−ay, az)` (36° in rowing_log003), and the weights are
-  `(0, cos tilt, sin tilt)`.
-- **From a log:** plot a minute of rowing. Use the axes that show the deep
+- **From gravity:** with the boat still and level, and X across the boat, the
+  tilt is `atan2(−ay, az)` and the weights are `(0, cos tilt, sin tilt)`.
+- **From a log:** plot a minute of rowing and use the axes that show the deep
   dip at every catch, weighted by how deep the dip is on each.
 
-Why Y and Z together, against an offline reference of every catch
-(zero-phase filtered, whole-signal search):
-
-| Detector input | Strokes missed, rowing_log003 | rowing_log005 |
-|---|---|---|
-| Y only (used until Oct 2026) | 5.4% | 3.9% |
-| Y and Z at 40° (default) | 0.3% | 1.5% |
-| Z only | 14.8% | 24.4% |
-| X only | ~100% | 96% |
-
-No version counted extra strokes, and none counted strokes during a 4 min
-stop. With Y and Z, each stroke's main peak also stands out 3–4× more from
-the rest of the stroke.
-
-## Layout
-
-| File | Purpose |
-|------|---------|
-| `main.py` | Entry point: hardware init, main loop, logging cadence |
-| `sdcard.py` | Official MicroPython SD card driver (micropython-lib) |
-| `gps.py` | NMEA parsing, UBX configuration, distance and rowing time |
-| `pace.py` | LCD pace: mean GPS speed over the last 2 strokes, updated at each catch |
-| `mpu6050.py` | Accelerometer/gyro driver with FIFO sampling |
-| `gyro_stroke_detection.py` | SPM: stroke detection from the boat's fore-aft acceleration (axes set by `SPM_AXIS_WEIGHTS`, see above). Named "gyro" because the logs mislabelled its original input (see its docstring) |
-| `logger.py` | CSV row builders and log-file naming |
-| `display.py` | LCD text formatting helpers |
-| `i2c_lcd.py`, `lcd_api.py` | HD44780-over-PCF8574 LCD driver |
-
-## Deploying
-
-Copy every `.py` file to the root of the Pico's filesystem. With
-[mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html):
-
-```bash
-mpremote cp *.py :
-```
-
-Or open the folder in Thonny and upload each file to the device. `main.py`
-runs automatically on boot.
+On two test sessions (about 2.5 h of rowing), the 40° combination missed
+0.3% and 1.5% of strokes against an offline reference of every catch, Y
+alone 5.4% and 3.9%, and Z alone 15% and 24%. None counted extra strokes.
 
 ## Log format
 
-One CSV per session, written to `/sd` as `rowing_logNNN.csv`. If the SD card
-is unavailable the firmware falls back to Pico flash as
-`/pico_fallback_logNNN.csv`.
-
-Rows are tagged by `record_type` in the first column:
+One CSV file per session, written to the card as `rowing_logNNN.csv`, or to
+the Pico's flash as `pico_fallback_logNNN.csv` without a card. The first
+column, `record_type`, tells the two kinds of row apart:
 
 | Type | Rate | Carries |
 |------|------|---------|
 | `A` | 100 Hz | Accelerometer, gyroscope, stroke flag |
-| `G` | 5 Hz (every GPS fix) | Position, speed, SPM, distance, satellites, HDOP |
+| `G` | 5 Hz, every GPS fix | Date and time, position, speed, SPM, distance, fix quality |
 
-Every row is the full width of the header; each type fills the columns that
-belong to it and leaves the rest empty. No column means two different things
-depending on the row type, so `record_type` is the only thing you need to
-switch on.
+Every row has all the columns; each type fills its own and leaves the rest
+empty.
 
-The firmware computes SPM only. `stroke_flag` on `A` rows marks the sample
-on which the SPM detector found a catch; any further stroke analysis is done
-in OpenCoxUI from the raw `A` rows. The detector finds the sharp rise in the
-drive, so the flag sits ~1 s after the real catch (the deceleration dip), by
-the same amount every stroke.
+| Column | Rows | Unit / format |
+|--------|------|---------------|
+| `record_type` | all | `A` or `G` |
+| `date` | G | `dd/mm/yy`, UTC, from the GPS |
+| `time` | G | seconds since midnight UTC of the GPS fix |
+| `uptime_ms` | all | milliseconds since the board started |
+| `accel_x`, `accel_y`, `accel_z` | A | g |
+| `gyro_x`, `gyro_y`, `gyro_z` | A | °/s |
+| `speed_mps` | G | GPS speed over ground, m/s |
+| `spm` | G | strokes per minute shown at that moment, 0 if none |
+| `gps_lat`, `gps_lon` | G | decimal degrees |
+| `distance_m` | G | distance rowed so far, m (as on the LCD) |
+| `stroke_flag` | A | 1 on the sample where a catch was detected, else 0 |
+| `sats` | G | satellites used |
+| `hdop` | G | horizontal dilution of precision |
+| `fix_quality` | G | GPS fix quality (GGA) |
+| `course_deg` | G | course over ground, degrees |
 
-There is no backward compatibility: logs from earlier firmware (shifted IMU
-columns, `S` rows) were converted to this format once, in October 2026, and
-the conversion code removed.
+The detector recognises a catch by the sharp rise in the drive, so
+`stroke_flag` sits about 1 s after the deceleration of the catch itself, by
+the same amount on every stroke.
 
-## Future development
+## Code layout
 
-- **Proper mounting and enclosure.** The prototype has no enclosure yet and
-  was tested strapped to the footrest with elastic bands, so the logs so far
-  include some noise from the board moving on that mount. Test again with a
-  rigid mount fixed to the boat.
+| File | Purpose |
+|------|---------|
+| `main.py` | Entry point: settings, hardware setup, main loop, LCD and logging |
+| `gyro_stroke_detection.py` | Stroke detection and SPM from the fore-aft acceleration |
+| `pace.py` | LCD pace, averaged over the last strokes and updated at each catch |
+| `gps.py` | NMEA parsing, GPS configuration (UBX), distance and rowing time |
+| `mpu6050.py` | MPU6050 driver with FIFO sampling |
+| `logger.py` | CSV rows and log file naming |
+| `display.py` | LCD text formatting |
+| `sdcard.py` | SD card driver (from micropython-lib) |
+| `i2c_lcd.py`, `lcd_api.py` | HD44780 LCD over a PCF8574 I2C backpack |
+
+## Roadmap
+
+- **Rigid mount and enclosure.** A proper mount fixed to the boat, instead
+  of a board strapped to the footrest, removes the noise of the board moving
+  on its own.
 - **GPS antenna placement.** On the footrest the antenna sits low, close to
-  the water, and the rower's body passes over it on every stroke. In
-  `rowing_log003` the GPS speed was 2.3× noisier while rowing than while
-  sitting still. Try the antenna behind the rower or higher up once there is
-  a proper mount.
-- **Compute the SPM axis instead of setting it.** `SPM_AXIS_WEIGHTS` is set
-  by hand for one mounting, and has to be changed whenever the mounting
-  changes. The board could work it out:
-  - gravity, read while the boat is still, gives the tilt;
-  - the direction of travel is the horizontal direction with the strongest
-    acceleration while rowing, signed so that the catch shows as a dip (or
-    so that it agrees with the GPS speed changes).
-
-  Offline, this gave 36° in the Y-Z plane for rowing_log003, close to the
-  nominal 40°.
-- **Write the board's settings into the log.** Nothing in a log says which
-  firmware or mounting recorded it: OpenCoxUI's `rowing_log.csv`, for one,
-  was recorded with the board tilted the other way, along (0, 0.875,
-  −0.485). If the saving or transmission of the data is revised, the log
-  should carry the firmware version, `SPM_AXIS_WEIGHTS` (or the computed
-  axis) and the GPS rate. OpenCoxUI checks the CSV header strictly, so that
-  change has to be made in both repos together.
+  the water, with the rower's body moving over it on every stroke; the GPS
+  speed is about twice as noisy while rowing as at rest. Behind the rower or
+  higher up should help.
+- **Find the SPM axis automatically.** Gravity, read while the boat is still,
+  gives the tilt; the direction of travel is the horizontal direction with
+  the strongest acceleration while rowing.
+- **Write the logger's settings into the log**: firmware version,
+  `SPM_AXIS_WEIGHTS` and GPS rate, so analysis software knows how a log was
+  recorded. OpenCoxUI checks the CSV header strictly, so this changes both
+  repositories together.
+- **GPS receiver tuning** for use on water: the dynamic platform model and
+  the satellite elevation mask.
 
 ## License
 
