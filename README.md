@@ -242,4 +242,14 @@ the same amount on every stroke.
 
 ## License
 
-MIT
+OpenCox RP2350 is source-available under the
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). You may use, study,
+change and share it, and build loggers with it, for any noncommercial
+purpose (personal use, hobby projects, research, teaching, clubs and other
+noncommercial organisations), as long as the license and its
+`Required Notice` line come with any copy you pass on. Commercial use is not
+covered by this license: to use OpenCox commercially, ask the author for
+permission.
+
+`sdcard.py`, `lcd_api.py` and `i2c_lcd.py` come from other projects and keep
+their own MIT licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
