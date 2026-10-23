@@ -11,16 +11,12 @@ events_log_path = None
 
 MIXED_LOG_HEADER = (
     "record_type,date,time,uptime_ms,accel_x,accel_y,accel_z,gyro_x,gyro_y,gyro_z,"
-    "speed_mps,spm,gps_lat,gps_lon,distance_m,stroke_flag,sats,hdop,fix_quality,course_deg,"
-    "catch_duration_ms,exit_duration_ms,shape_0,shape_1,shape_2,shape_3,shape_4,"
-    "stroke_duration_ms\n"
+    "speed_mps,spm,gps_lat,gps_lon,distance_m,stroke_flag,sats,hdop,fix_quality,course_deg\n"
 )
 
 # Every row carries the full header width; helpers below fill the columns that
 # belong to their record type and leave the rest empty. No column ever means
-# two different things depending on the record type. The last eight columns
-# (catch_duration_ms to stroke_duration_ms) belonged to the S rows of a stroke
-# detector since removed, and are always empty.
+# two different things depending on the record type.
 COLUMN_COUNT = len(MIXED_LOG_HEADER.strip().split(","))
 
 

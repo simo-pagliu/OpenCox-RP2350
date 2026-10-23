@@ -151,9 +151,7 @@ Rows are tagged by `record_type` in the first column:
 Every row is the full width of the header; each type fills the columns that
 belong to it and leaves the rest empty. No column means two different things
 depending on the row type, so `record_type` is the only thing you need to
-switch on. The last eight columns (`catch_duration_ms` to
-`stroke_duration_ms`) belonged to per-stroke `S` rows from a stroke detector
-since removed, and are always empty.
+switch on.
 
 The firmware computes SPM only. `stroke_flag` on `A` rows marks the sample
 on which the SPM detector found a catch; any further stroke analysis is done
