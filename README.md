@@ -234,19 +234,15 @@ better:
   strokes of the start.
 - **Pace stability.** The pace comes from the GPS speed, which is noisy
   while rowing. Averaging whole strokes removes the surge within each
-  stroke, but in steady rowing the pace still moves by about 3 s from one
-  stroke to the next, and now and then by 10 s or more. Better antenna
-  placement and receiver tuning (see the roadmap) should help.
+  stroke, but in steady rowing the pace still moves about. Better antenna
+  placement and receiver tuning (see the roadmap) could help.
 
 ## Roadmap
 
 - **Rigid mount and enclosure.** A proper mount fixed to the boat, instead
   of a board strapped to the footrest, removes the noise of the board moving
   on its own.
-- **GPS antenna placement.** On the footrest the antenna sits low, close to
-  the water, with the rower's body moving over it on every stroke; the GPS
-  speed is about twice as noisy while rowing as at rest. Behind the rower or
-  higher up should help.
+- **GPS antenna placement.** Temporary mounting is partially obscured by the screen
 - **Find the SPM axis automatically.** Gravity, read while the boat is still,
   gives the tilt; the direction of travel is the horizontal direction with
   the strongest acceleration while rowing.
@@ -254,7 +250,7 @@ better:
   `SPM_AXIS_WEIGHTS` and GPS rate, so analysis software knows how a log was
   recorded. OpenCox-WebUI checks the CSV header strictly, so this changes both
   repositories together.
-- **GPS receiver tuning** for use on water: the dynamic platform model and
+- **GPS receiver tuning** for use on water: explore implementation of dynamic platform model and
   the satellite elevation mask.
 
 ## License
@@ -266,7 +262,7 @@ purpose (personal use, hobby projects, research, teaching, clubs and other
 noncommercial organisations), as long as the license and its
 `Required Notice` line come with any copy you pass on. Commercial use is not
 covered by this license: to use OpenCox commercially, ask the author for
-permission.
+permission by writing an email to pagliuca.simone01@gmail.com.
 
 `sdcard.py`, `lcd_api.py` and `i2c_lcd.py` come from other projects and keep
 their own MIT licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
