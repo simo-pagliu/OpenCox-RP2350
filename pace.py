@@ -1,10 +1,10 @@
 """The LCD pace: the mean GPS speed over the last few strokes, set at each catch.
 
-At 5 Hz the GPS speed shows the boat surging within every stroke (a median
-0.46 m/s peak to peak in rowing_log006), so a time window sliding with every
-fix changed the shown pace on nearly every LCD refresh: 116 times a minute in
-steady rowing. Averaging whole strokes, from catch to catch, removes the surge
-exactly, and the value only changes once per stroke.
+At 5 Hz the GPS speed shows the boat surging within every stroke (around
+0.5 m/s peak to peak), so an average over a time window sliding with every fix
+would change on nearly every LCD refresh. Averaging whole strokes, from catch
+to catch, removes the surge exactly, and the value only changes once per
+stroke.
 
 Between catches the value is held. Once no catch has come for a full stroke
 (a pause, the glide after stopping, the first strokes of a start), it falls

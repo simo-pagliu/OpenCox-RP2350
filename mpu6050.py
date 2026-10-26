@@ -110,9 +110,8 @@ class MPU6050:
             # Full: the chip has been dropping its oldest bytes, and as 1024
             # is not a multiple of 12 the oldest byte left is no longer the
             # start of a packet. Reading on would file every value under the
-            # wrong name for the rest of the session -- which is what
-            # happened to every log before this check, after the overflow
-            # during startup. Drop the backlog and start clean instead.
+            # wrong name for the rest of the session. Drop the backlog and
+            # start clean instead.
             self.reset_fifo()
             self.fifo_overflows += 1
             return []

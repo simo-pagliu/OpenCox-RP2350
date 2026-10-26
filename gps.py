@@ -99,7 +99,7 @@ def nmea_checksum_valid(sentence):
     return checksum == expected
 
 
-def parse_gps_time(time_str, date_str=None):
+def parse_gps_time(time_str):
     if not time_str:
         return None
     try:
@@ -251,10 +251,9 @@ def update_gps_state(sentence):
 
     elif message_type == "GSV" and len(parts) >= 4:
         # GSV field 3 is satellites in VIEW, a different quantity from GGA's
-        # satellites used in the solution. Writing it to gps_sats made the two
-        # alternate in the same variable depending on which sentence arrived
-        # last. In view is the useful number while acquiring: it climbs long
-        # before the fix, so it tells you the receiver is making progress.
+        # satellites used in the solution, so it has its own variable. In
+        # view is the useful number while acquiring: it climbs long before
+        # the fix, so it tells you the receiver is making progress.
         gps_sats_in_view = parts[3] or gps_sats_in_view
 
 

@@ -43,21 +43,19 @@ GPS_MAX_READS_PER_LOOP = 4
 GPS_READ_CHUNK_BYTES = 64
 
 MIN_SPM = 14
-# At 55, a mid-cycle peak misclassified as "big" 1.1-1.2 s after a real catch
-# still passed the detector's min-interval sanity check (implying ~52-55 SPM).
+# Above 50, a mid-cycle peak misclassified as "big" 1.1-1.2 s after a real
+# catch (~52-55 SPM) would pass the detector's min-interval check.
 SPM_MAX = 50
 
 # Accelerometer axes the SPM detector reads, as weights (x, y, z) on the
 # sensor's axes: it gets wx*ax + wy*ay + wz*az. It needs the acceleration
 # along the boat's direction of travel, so this depends on the mounting. The
 # board sits on the footrest tilted ~40 deg about the sensor's X axis, which
-# puts the fore-aft direction in the Y-Z plane: (0, cos 40, sin 40). That
-# misses 0.3-1.5% of strokes in logs 003/005, against 3.9-5.4% for Y alone.
+# puts the fore-aft direction in the Y-Z plane: (0, cos 40, sin 40).
 # A single axis is e.g. (0, 1, 0); any mix of two or all three axes works,
 # and a negative weight flips an axis. The weights are normalised, so
 # (0, 1, 1) means 45 deg between Y and Z. See the README, "Mounting and the
-# SPM axis". The README's "Future development" has the idea of computing
-# these instead and writing them into the log.
+# SPM axis".
 SPM_AXIS_WEIGHTS = (0.0, 0.766, 0.643)
 
 # Below this the boat is drifting on the current or manoeuvring, not rowing.
@@ -65,10 +63,8 @@ MIN_ROWING_SPEED_MS = 1.0
 
 # The LCD pace is the mean GPS speed over the last PACE_AVG_STROKES strokes,
 # catch to catch, set at each catch and held until the next (see pace.py).
-# The old 2-stroke time window, sliding with every fix, changed the shown
-# pace 116 times a minute in log 006; this changes it ~20 times, once per
-# stroke, and reaches the pace of a start as fast. PACE_AVG_STROKES strokes
-# at MIN_SPM must fit in gps.SPEED_HISTORY_S (2 at 14 SPM: 8.6 s of 10).
+# PACE_AVG_STROKES strokes at MIN_SPM must fit in gps.SPEED_HISTORY_S
+# (2 at 14 SPM: 8.6 s of 10).
 PACE_AVG_STROKES = 2
 # Once no catch has come for a stroke at MIN_SPM: the plain average of the
 # last PACE_FALLBACK_WINDOW_S, refreshed every PACE_FALLBACK_INTERVAL_MS.
@@ -171,8 +167,8 @@ print("=== SD INIT START ===")
 
 try:
     cs = Pin(SD_CS_PIN, Pin.OUT, value=1)
-    # The module has no pull-up resistors of its own (confirmed by the vendor)
-    # and the card releases MISO whenever CS is high, so nothing holds that
+    # Many SD modules have no pull-up resistors of their own, and the card
+    # releases MISO whenever CS is high, so nothing may hold that
     # line. Enable the internal pull-up before the pin is handed to the SPI
     # peripheral: the pad's pull setting survives the change of function.
     Pin(SD_MISO_PIN, Pin.IN, Pin.PULL_UP)
@@ -287,7 +283,7 @@ print("GPS waiting for data...")
 # (satellites in view, only used by the REPL status line) every 5 s. GSA,
 # VTG and GLL only repeat what RMC and GGA carry, and gps.py doesn't parse
 # them. At 5 Hz this is ~480 bytes/s, half of what 9600 baud carries; the
-# old full set at 5 Hz would not have fitted at all.
+# receiver's default set would not fit at 5 Hz.
 GPS_NMEA_RATES = (
     (gps.NMEA_MSG_RMC, 1),
     (gps.NMEA_MSG_GGA, GPS_UPDATE_HZ),
@@ -360,10 +356,9 @@ while True:
                     logger.events_log_file.close()
                 logger.events_log_file = None
 
-    # first_fix_seen only anchors the distance baseline. Accel logging is
-    # deliberately NOT gated on it: a cold start can take minutes, and gating
-    # the IMU on the fix meant a session where the receiver never resolved a
-    # position produced a file with no stroke data in it at all.
+    # first_fix_seen only anchors the distance baseline. Accel logging is not
+    # gated on it: a cold start can take minutes, and a session without a fix
+    # still records its strokes.
     if has_gps_fix and not first_fix_seen:
         gps.sync_distance_baseline()
         first_fix_seen = True
@@ -382,10 +377,8 @@ while True:
             # The newest sample in the FIFO was captured at ~now_ms and the
             # batch is evenly spaced at the configured rate, so timestamp
             # backwards from the read. This re-anchors to the real clock on
-            # every batch. The old scheme advanced a counter by exactly 10 ms
-            # per sample and never resynced, so one failed read or FIFO
-            # overflow left the A rows permanently out of step with the G rows
-            # in the same file.
+            # every batch, so a failed read or a FIFO overflow can't put the
+            # A rows out of step with the G rows.
             batch_start_ms = utime.ticks_add(now_ms, -(len(samples) - 1) * ACCEL_LOG_INTERVAL_MS)
             for i, sample in enumerate(samples):
                 ts = utime.ticks_add(batch_start_ms, i * ACCEL_LOG_INTERVAL_MS)
@@ -409,15 +402,14 @@ while True:
             # being wiped and forced to re-bootstrap on every stop.
 
     # Distance and rowing time, in one-second steps even at 5 Hz. Gated on
-    # the raw GPS speed, not a smoothed one: in logs 004 and 005 it dipped
-    # below 1 m/s on only 5 of ~7700 seconds of steady rowing, so the dips
-    # within a stroke don't cost any real distance or time.
+    # the raw GPS speed, not a smoothed one: in steady rowing it almost never
+    # dips below 1 m/s within a stroke, so the gate costs no real distance or
+    # time.
     if has_gps_fix:
         gps.calculate_distance_traveled(
             rowing_speed_ms(gps.gps_speed_ms) is not None, DISTANCE_UPDATE_INTERVAL_MS / 1000.0)
 
-    # One G row per GPS fix. The old 1 s timer drifted against the fixes and
-    # skipped 2-7% of them; keying on the fix's own time can't.
+    # One G row per GPS fix, keyed on the fix's own time.
     if logger.events_log_file:
         try:
             if has_gps_fix and gps.gps_time is not None and gps.gps_time != last_gps_logged_time:
@@ -440,9 +432,8 @@ while True:
         stroke_pace.update(now_ms)
         pace_speed_ms = rowing_speed_ms(stroke_pace.speed_ms) if has_gps_fix else None
         try:
-            # Status values are kept to two letters: the row is exactly 20
-            # characters with all three, so "FIX"/"FAIL" pushed the GPS
-            # status off the end of the line.
+            # Status values are two letters: with all three the row is
+            # exactly 20 characters.
             lcd.move_to(0, 0)
             lcd.putstr(display.fit_line("MEM:%s ACC:%s GPS:%s" % (logger.sd_status, "OK" if mpu else "KO", "OK" if has_gps_fix else "NO")))
             lcd.move_to(0, 1)
