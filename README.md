@@ -212,7 +212,7 @@ the same amount on every stroke.
 | File | Purpose |
 |------|---------|
 | `main.py` | Entry point: settings, hardware setup, main loop, LCD and logging |
-| `gyro_stroke_detection.py` | Stroke detection and SPM from the fore-aft acceleration |
+| `spm_detection.py` | Stroke detection and SPM from the fore-aft acceleration |
 | `pace.py` | LCD pace, averaged over the last strokes and updated at each catch |
 | `gps.py` | NMEA parsing, GPS configuration (UBX), distance and rowing time |
 | `mpu6050.py` | MPU6050 driver with FIFO sampling |

@@ -1,38 +1,19 @@
 """SPM detection from the boat's fore-aft acceleration.
 
-The signal is the acceleration along the boat's direction of travel. The
-board sits on the footrest tilted ~40 deg about the sensor's X axis, so that
-direction lies in the sensor's Y-Z plane, and main.py builds the signal as a
-weighted sum of the accelerometer axes (SPM_AXIS_WEIGHTS, default Y and Z at
-40 deg -- see the README, "Mounting and the SPM axis"). Every stroke shows
-one deep deceleration dip at the catch followed by a sharp rise in the
-drive; the detector finds that rise, so its catch time sits ~1 s after the
-real catch, by the same amount every stroke.
+The input is the acceleration along the boat's direction of travel, in g,
+sampled at 100 Hz. main.py builds it as a weighted sum of the accelerometer
+axes (SPM_AXIS_WEIGHTS -- see the README, "Mounting and the SPM axis").
+Every stroke shows one deep deceleration dip at the catch followed by a
+sharp rise in the drive; the detector finds that rise, so its catch time
+sits ~1 s after the real catch, by the same amount every stroke.
 
-Naming: this module and the class are called "gyro" for historical reasons.
-The detector was found and tuned on the column the logs called gyro_x, which
-the MPU6050 FIFO overflow (fixed Oct 2026, see mpu6050.read_fifo()) had
-filled with accelerometer Y. It was never the gyroscope. main.py scales the
-input to those original units, g x ACCEL_SCALE / GYRO_SCALE (~g x 125), so
-every threshold below is in them: 25 units = 0.2 g.
-
-Combining Y and Z, rather than Y alone as the detector was tuned on, makes
-each stroke's main peak stand out 3-4x more from the rest of the stroke.
-Against an offline reference (zero-phase filtering, whole-signal search for
-the catch dip), Y alone missed 5.4% of strokes in rowing_log003 and 3.9% in
-rowing_log005; Y and Z at 40 deg miss 0.3% and 1.5%, with no extra strokes
-and none detected during a 4 min stop.
-
-Parameters were fit against 100 Hz samples of the original signal from two
-real sessions by replaying them through this exact algorithm and comparing
-the stroke counts and SPM distribution against that kind of offline analysis
--- not guessed from first principles, since a naive single-pole low-pass
-left enough sample noise to roughly quadruple the real stroke count.
+The parameters were fit on recorded sessions, replayed through this exact
+algorithm and checked against an offline analysis of every catch.
 
 Design notes:
-  - Smoothing is 4 cascaded single-pole low-pass stages rather than one,
-    because noise riding on top of the real per-stroke peak was otherwise
-    itself being detected as extra (spurious) peaks.
+  - Smoothing is 4 cascaded single-pole low-pass stages rather than one:
+    with one, noise riding on top of the real per-stroke peak is detected
+    as extra peaks, about 4x too many strokes.
   - A peak's "prominence" is its height above the lowest point seen since
     the previous peak -- a cheap, causal stand-in for a proper prominence
     calculation (which needs the whole signal) that's good enough given how
@@ -53,18 +34,17 @@ def _median(values):
     return (ordered[mid - 1] + ordered[mid]) / 2.0
 
 
-class PicoGyroSpmDetector:
+class SpmDetector:
     """Detect strokes from fore-aft acceleration peaks and compute SPM from their period."""
 
     def __init__(
         self,
         min_spm=12,
-        max_spm=50,   # capped below the old detector's 55: at 55, a mid-cycle peak
-                      # misclassified as "big" 1.1-1.2s after a real catch (implying
-                      # ~52-55 SPM) still passed the min-interval sanity check
+        max_spm=50,   # above 50, a mid-cycle peak misclassified as "big" 1.1-1.2 s
+                      # after a real catch (~52-55 SPM) would pass the min-interval check
         smoothing_stages=4,
         smoothing_alpha=0.2,        # per-stage; 4 cascaded stages ~= a steep few-Hz low-pass at 100 Hz
-        min_prominence=25.0,        # input units (0.2 g); floor below which a peak is noise, not a stroke feature
+        min_prominence=0.2,         # g; floor below which a peak is noise, not a stroke feature
         min_peak_distance_ms=600,   # two real peaks (the stroke's main one or the smaller mid-cycle one) are never closer than this
         rolling_window=3,           # SPM from the median of the last 3 intervals, see _handle_catch
     ):
@@ -97,7 +77,7 @@ class PicoGyroSpmDetector:
         self.last_catch_detected = False
 
     def update(self, sample, current_time_ms):
-        """Feed one fore-aft acceleration sample (g x ACCEL_SCALE / GYRO_SCALE)
+        """Feed one fore-aft acceleration sample (g)
         and its timestamp (ms). Returns True exactly when this sample
         completed a big (catch) peak."""
         self.last_catch_detected = False
@@ -209,11 +189,8 @@ class PicoGyroSpmDetector:
         self.stroke_intervals.append(interval_ms)
         if len(self.stroke_intervals) > self.rolling_window:
             self.stroke_intervals.pop(0)
-        # Median of the last 3, not the mean of the last 5: on the log003
-        # standing start it showed the real 38 SPM at 7.5 s instead of
-        # 12.2 s, and a single wrong catch can't move it. In steady rowing
-        # it is about as calm (3+ SPM jumps on 1.2-1.9% of strokes, vs
-        # 1.0-1.3%).
+        # Median of the last 3: it follows a start within a few strokes,
+        # and a single wrong catch can't move it.
         spm = int(round(60000.0 / _median(self.stroke_intervals)))
         self.current_spm = max(self.min_spm, min(self.max_spm, spm))
 

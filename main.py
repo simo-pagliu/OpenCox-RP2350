@@ -4,7 +4,7 @@ import sdcard
 import os
 from mpu6050 import MPU6050
 from i2c_lcd import I2cLcd
-from gyro_stroke_detection import PicoGyroSpmDetector
+from spm_detection import SpmDetector
 from pace import StrokePace
 import gps
 import logger
@@ -82,26 +82,20 @@ STORAGE_RESERVE_BYTES = 128 * 1024
 # ---------------------------------------------------------------------------
 # Stroke detection
 # ---------------------------------------------------------------------------
-# The firmware computes SPM only, with PicoGyroSpmDetector, from the boat's
-# fore-aft acceleration (SPM_AXIS_WEIGHTS): every stroke shows one deep dip
-# at the catch and a sharp rise in the drive, so it gives an accurate stroke
-# period. Despite the name it has never used the gyroscope (see
-# gyro_stroke_detection.py). Its catches are also what the A rows'
-# stroke_flag marks, and any analysis beyond SPM happens in OpenCox-WebUI from
-# the raw A rows.
-spm_detector = PicoGyroSpmDetector(min_spm=MIN_SPM, max_spm=SPM_MAX)
+# The firmware computes SPM only, from the boat's fore-aft acceleration
+# (SPM_AXIS_WEIGHTS): every stroke shows one deep dip at the catch and a
+# sharp rise in the drive, so it gives an accurate stroke period. Its catches
+# are also what the A rows' stroke_flag marks, and any analysis beyond SPM
+# happens in OpenCox-WebUI from the raw A rows.
+spm_detector = SpmDetector(min_spm=MIN_SPM, max_spm=SPM_MAX)
 stroke_pace = StrokePace(PACE_AVG_STROKES, spm_detector.max_interval_ms,
                          PACE_FALLBACK_WINDOW_S, PACE_FALLBACK_INTERVAL_MS)
 
-# The detector's thresholds are in the units it was tuned in, g x 125: until
-# the FIFO overflow fix in mpu6050.read_fifo(), accel Y was filed under
-# gyro_x and scaled as deg/s. That scale and the normalisation of the weights
-# are folded into SPM_AXIS once, here.
-SPM_SIGNAL_SCALE = MPU6050.ACCEL_SCALE / MPU6050.GYRO_SCALE
+# The weights normalised to a unit vector, so the detector gets g.
 _spm_axis_norm = sum(w * w for w in SPM_AXIS_WEIGHTS) ** 0.5
 if _spm_axis_norm == 0:
     raise ValueError("SPM_AXIS_WEIGHTS needs at least one non-zero weight")
-SPM_AXIS = tuple(w / _spm_axis_norm * SPM_SIGNAL_SCALE for w in SPM_AXIS_WEIGHTS)
+SPM_AXIS = tuple(w / _spm_axis_norm for w in SPM_AXIS_WEIGHTS)
 
 
 def detect_stroke(accel_data, current_time_ms):
