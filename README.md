@@ -116,7 +116,7 @@ TIME:00:12:34
 
 From a standing start, SPM appears after a few strokes (the first stroke has
 no deceleration at the catch to detect), and the per-stroke pace one stroke
-later. Until then the pace shows the 5-second average.
+later: see [Known limitations](#known-limitations).
 
 To analyse a session, take the card out and open its `rowing_logNNN.csv` in
 [OpenCox-WebUI](https://github.com/simo-pagliu/OpenCox-WebUI). The Pico's flash holds
@@ -220,6 +220,23 @@ the same amount on every stroke.
 | `display.py` | LCD text formatting |
 | `sdcard.py` | SD card driver (from micropython-lib) |
 | `i2c_lcd.py`, `lcd_api.py` | HD44780 LCD over a PCF8574 I2C backpack |
+
+## Known limitations
+
+Neither of these gets in the way of using the logger, but both could be
+better:
+
+- **Pace at a standing start.** The per-stroke pace needs three detected
+  catches in a row. Until then the LCD holds the 5-second average taken just
+  before the first catch, which still counts the seconds at rest. For roughly
+  the first 5–10 s of a start the pace reads `--` or a pace much slower than
+  the boat's, and the first per-stroke values still include the slow
+  strokes of the start.
+- **Pace stability.** The pace comes from the GPS speed, which is noisy
+  while rowing. Averaging whole strokes removes the surge within each
+  stroke, but in steady rowing the pace still moves by about 3 s from one
+  stroke to the next, and now and then by 10 s or more. Better antenna
+  placement and receiver tuning (see the roadmap) should help.
 
 ## Roadmap
 
