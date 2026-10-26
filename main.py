@@ -33,7 +33,7 @@ MPU_I2C_ID = 1
 MPU_SDA_PIN = 14
 MPU_SCL_PIN = 15
 
-MPU_SAMPLE_RATE_HZ = 100
+MPU_SAMPLE_RATE_HZ = 100  # the SPM detector is tuned for 100 Hz
 MPU_DLPF_CFG = 3
 
 LOG_FLUSH_INTERVAL_MS = 200
@@ -75,7 +75,7 @@ PACE_AVG_STROKES = 2
 PACE_FALLBACK_WINDOW_S = 5
 PACE_FALLBACK_INTERVAL_MS = 1000
 
-ACCEL_LOG_INTERVAL_MS = 10       # 100 Hz
+ACCEL_LOG_INTERVAL_MS = 1000 // MPU_SAMPLE_RATE_HZ
 DISTANCE_UPDATE_INTERVAL_MS = 1000  # one distance step per second, not per fix
 STORAGE_RESERVE_BYTES = 128 * 1024
 
@@ -368,7 +368,7 @@ while True:
         gps.sync_distance_baseline()
         first_fix_seen = True
 
-    # Read all buffered samples from MPU FIFO (100Hz)
+    # Read all buffered samples from the MPU FIFO
     if mpu:
         try:
             samples = mpu.read_fifo()

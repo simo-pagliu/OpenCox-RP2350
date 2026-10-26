@@ -134,7 +134,6 @@ Settings are constants at the top of `main.py`:
 | `MIN_ROWING_SPEED_MS` | 1.0 | Speed below which distance and time stop counting |
 | `PACE_AVG_STROKES` | 2 | Strokes the LCD pace averages over |
 | `GPS_UPDATE_HZ` | 5 | GPS fix rate (5 Hz is the NEO-6M's maximum) |
-| `MPU_SAMPLE_RATE_HZ` | 100 | Accelerometer and gyroscope sample rate |
 
 Pin assignments are set there too.
 
