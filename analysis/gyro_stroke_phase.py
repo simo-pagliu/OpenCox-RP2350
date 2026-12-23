@@ -15,6 +15,8 @@ Method: strokes are the flag-to-flag windows of the firmware's accel SPM
 detector (stroke_flag on A rows), restricted to continuous rowing (1.2-5 s
 between catches). Phase 0% is the flag, which the detector docstring places
 at the drive's acceleration rise, ~1 s after the real catch at ~20 SPM.
+The firmware's own SpmDetector (spm_detection.py) is replayed on each gyro
+axis for a like-for-like cleanliness comparison with the accel detector.
 """
 
 import os
@@ -25,6 +27,8 @@ import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)  # the firmware's spm_detection.py, pure Python
+from spm_detection import SpmDetector  # noqa: E402
 
 COLS = ["record_type", "date", "time", "uptime_ms", "accel_x", "accel_y", "accel_z",
         "gyro_x", "gyro_y", "gyro_z", "speed_mps", "spm", "gps_lat", "gps_lon",
@@ -55,16 +59,20 @@ def load(path):
     g = df[df.record_type == "G"]
     gt = pd.to_numeric(g.uptime_ms, errors="coerce").to_numpy()
     gs = pd.to_numeric(g.speed_mps, errors="coerce").to_numpy()
+    gsat = pd.to_numeric(g.sats, errors="coerce").to_numpy()
+    ghdop = pd.to_numeric(g.hdop, errors="coerce").to_numpy()
     order = np.argsort(gt)
-    gts, gss = gt[order], gs[order]
-    # GPS speed interpolated onto the A-row timeline (nearest fix within 300 ms)
+    gts, gss, gsats, ghdops = gt[order], gs[order], gsat[order], ghdop[order]
+    # GPS fields on the A-row timeline (nearest fix within 300 ms)
     gspeed = np.full(len(t), np.nan)
+    gsat_t = np.full(len(t), np.nan)
+    ghdop_t = np.full(len(t), np.nan)
     if len(gts):
         idx = np.clip(np.searchsorted(gts, t), 1, len(gts) - 1)
-        gspeed = np.where(np.abs(t - gts[idx]) < np.abs(t - gts[idx - 1]),
-                          gss[idx], gss[idx - 1])
+        near = np.where(np.abs(t - gts[idx]) < np.abs(t - gts[idx - 1]), idx, idx - 1)
+        gspeed, gsat_t, ghdop_t = gss[near], gsats[near], ghdops[near]
         gspeed[(t < gts[0] - 300) | (t > gts[-1] + 300)] = np.nan
-    return t, fa, gyro, flag, gspeed
+    return t, fa, gyro, flag, gspeed, gsat_t, ghdop_t
 
 
 def bouts_of(catch_idx, tc):
@@ -103,7 +111,8 @@ def argmin_in(seg, p0, p1):
     return i0 + int(np.argmin(seg[i0:i1]))
 
 
-EVENTS = [  # (name, signal, kind, phase window) -- kind: max/min search
+# (name, signal, kind, phase window) -- kind: max/min search in the window
+EVENTS = [
     ("fa_dip",    "fa", "min", (0.35, 0.85)),  # real catch deceleration
     ("fa_rise",   "fa", "max", (0.80, 1.30)),  # drive rise the flag marks
     ("gz_A",      "gz", "max", (0.00, 0.25)),  # sharp spike just after the flag
@@ -117,16 +126,37 @@ EVENTS = [  # (name, signal, kind, phase window) -- kind: max/min search
 ]
 
 
+def gyro_detector_replay(t, gyro, flag_t):
+    """The firmware's own SpmDetector replayed on each gyro axis:
+    like-for-like with the accel detector that produced stroke_flag."""
+    out = {}
+    for ax in "xyz":
+        det = SpmDetector(min_spm=14, max_spm=50)
+        catch_t = np.array([t[i] for i in range(len(t)) if det.update(gyro[ax][i], int(t[i]))])
+        offs = []
+        for p in catch_t:
+            d = np.abs(flag_t - p)
+            j = int(np.argmin(d))
+            if d[j] <= 700:
+                offs.append(p - flag_t[j])
+        offs = np.array(offs)
+        ints = np.diff(catch_t)
+        ints = ints[(ints >= MIN_STROKE_MS) & (ints <= MAX_STROKE_MS)]
+        out[ax] = (len(catch_t), len(offs), offs, 60000 / np.median(ints) if len(ints) else 0.0)
+    return out
+
+
 def analyze(path):
-    t, fa, gyro, flag, gspeed = load(path)
+    t, fa, gyro, flag, gspeed, gsat_t, ghdop_t = load(path)
     sig = {"fa": fa, "gx": gyro["x"], "gy": gyro["y"], "gz": gyro["z"]}
     wins = stroke_windows(t, flag)
+    flag_t = t[flag == 1]
 
     ev_phase = {k: [] for k, _, _, _ in EVENTS}
     ev_amp = {k: [] for k, _, _, _ in EVENTS}
-    gyro_mark_t = []   # gz_A time per stroke: the gyro's own stroke marker
-    flag_ints, gyro_ints = [], []
-    drive_sp, rec_sp = [], []
+    ev_rel = {k: [] for k in ("gz_A", "gz_trough", "gz_B", "gz_tB", "flag")}
+    gyro_mark_t, flag_ints = [], []
+    drive_sp, rec_sp, drive_frac = [], [], []
 
     for i0, i1 in wins:
         seg_t = t[i0:i1 + 1]
@@ -141,71 +171,80 @@ def analyze(path):
             i = argmax_in(s, p0, p1) if kind == "max" else argmin_in(s, p0, p1)
             ev_phase[name].append(ph[i])
             ev_amp[name].append(s[i])
-        gyro_mark_t.append(seg_t[argmax_in(cached["gz"], 0.0, 0.25)])
-        flag_ints.append(seg_t[-1] - seg_t[0])
-        # drive = catch (fa dip) to flag (~finish); recovery = flag to catch
+        # per-stroke catch anchor: the accel dip; events in ms relative to it
         fas = cached["fa"]
         dip = argmin_in(fas, 0.35, 0.85)
+        tcatch = seg_t[dip]
+        gzs = cached["gz"]
+        for name, kind, (p0, p1) in (("gz_A", "max", (0.0, 0.25)), ("gz_trough", "min", (0.15, 0.45)),
+                                     ("gz_B", "max", (0.45, 0.72)), ("gz_tB", "min", (0.72, 0.98))):
+            i = argmax_in(gzs, p0, p1) if kind == "max" else argmin_in(gzs, p0, p1)
+            ev_rel[name].append(seg_t[i] - tcatch)
+        ev_rel["flag"].append(seg_t[0] - tcatch)
+        gyro_mark_t.append(seg_t[argmax_in(gzs, 0.0, 0.25)])
+        flag_ints.append(seg_t[-1] - seg_t[0])
+        drive_frac.append(1.0 - dip / n)  # drive = catch..flag(~finish)
         sv = gspeed[i0:i1 + 1]
         if not np.isnan(sv).all():
             drive_sp.append(np.nanmean(sv[dip:]))
             rec_sp.append(np.nanmean(sv[:dip]))
 
     gyro_ints = np.diff(gyro_mark_t)
+    gi = gyro_ints[(gyro_ints >= MIN_STROKE_MS) & (gyro_ints <= MAX_STROKE_MS)]
+    fi = np.array(flag_ints)
+
     print("=" * 96)
     print("%s  A rows=%d  flags=%d  bout strokes=%d" % (
-        os.path.basename(path), len(t), len(flag[flag == 1]), len(wins)))
-    print("-- per-stroke events, phase % of flag-to-flag (flag = drive rise, ~1 s after catch) --")
+        os.path.basename(path), len(t), len(flag_t), len(wins)))
+
+    print("-- per-stroke events, phase %% of flag-to-flag (flag = drive rise, ~1 s after catch) --")
     for name, _, _, _ in EVENTS:
         v = np.array(ev_phase[name]); am = np.array(ev_amp[name])
         snr = abs(am.mean()) / (am.std() + 1e-9)
         print("  %-9s phase=%5.1f%% +- %4.1f   amp=%7.2f +- %5.2f  SNR=%4.2f" % (
             name, 100 * v.mean(), 100 * v.std(), am.mean(), am.std(), snr))
 
-    # gyro-only marker vs accel flag, and independent gyro peak count
-    offs = [g - f for g, f in zip(gyro_mark_t, [t[i0] for i0, _ in wins])]
-    offs = np.array(offs)
-    gi = gyro_ints[(gyro_ints >= MIN_STROKE_MS) & (gyro_ints <= MAX_STROKE_MS)]
-    fi = np.array(flag_ints)
-    print("-- markers: gz_A offset vs flag: mean %.0f ms, std %.0f ms, |off|>300 ms: %.0f%%" % (
-        offs.mean(), offs.std(), 100 * np.mean(np.abs(offs) > 300)))
-    if len(gi):
-        print("   stroke interval: gyro med %.0f ms (cv %.1f%%) -> %.1f SPM | flag med %.0f ms (cv %.1f%%) -> %.1f SPM" % (
-            np.median(gi), 100 * gi.std() / np.median(gi), 60000 / np.median(gi),
-            np.median(fi), 100 * fi.std() / np.median(fi), 60000 / np.median(fi)))
+    print("-- events in ms relative to the per-stroke accel catch dip (negative = before the catch) --")
+    for k, v in ev_rel.items():
+        v = np.array(v)
+        print("  %-9s mean %6.0f ms  std %5.0f  n=%d" % (k, v.mean(), v.std(), len(v)))
+    print("  drive fraction of stroke: %.2f +- %.2f" % (np.mean(drive_frac), np.std(drive_frac)))
 
-    # independent gyro-only detection (peaks of detrended gyro_z, no flag windows)
-    z = smooth(gyro["z"]) - smooth(gyro["z"], 201)
-    peaks = []
-    for i in range(1, len(z) - 1):
-        if z[i] > z[i - 1] and z[i] >= z[i + 1] and z[i] > 2.5:
-            lo, hi = max(0, i - 60), min(len(z), i + 60)
-            if z[i] == z[lo:hi].max() and (not peaks or t[i] - t[peaks[-1]] >= MIN_STROKE_MS):
-                peaks.append(i)
-    pk_t = t[peaks]
-    flag_t = t[flag == 1]
-    matched = sum(1 for p in pk_t if np.min(np.abs(flag_t - p)) <= 600)
-    print("   gyro-only peak detection (no flag windows): %d peaks vs %d flags, %d matched <=600 ms" % (
-        len(pk_t), len(flag_t), matched))
+    print("-- SpmDetector (firmware's own, min_spm=14 max_spm=50) replayed on each gyro axis --")
+    for ax, (nc, nm, offs, spm) in gyro_detector_replay(t, gyro, flag_t).items():
+        print("  gyro_%s: %d catches vs %d flags, %d matched <=700 ms (%.0f%%), off mean %.0f ms std %.0f, SPM med %.1f" % (
+            ax, nc, len(flag_t), nm, 100 * nm / max(1, len(flag_t)),
+            offs.mean() if len(offs) else 0, offs.std() if len(offs) else 0, spm))
+    print("-- gyro_z peak-A marker within flag windows vs the flag --")
+    offs = np.array([g - t[i0] for g, (i0, _) in zip(gyro_mark_t, wins)])
+    print("   offset mean %.0f ms std %.0f, |off|>300 ms: %.0f%%; interval med %.0f ms (cv %.1f%%) -> %.1f SPM | flag med %.0f ms (cv %.1f%%) -> %.1f SPM" % (
+        offs.mean(), offs.std(), 100 * np.mean(np.abs(offs) > 300),
+        np.median(gi), 100 * gi.std() / np.median(gi), 60000 / np.median(gi),
+        np.median(fi), 100 * fi.std() / np.median(fi), 60000 / np.median(fi)))
 
     # rowing gate: 1 s RMS of high-passed gyro magnitude vs the GPS 1 m/s gate
     hp = np.sqrt(sum((gyro[ax] - smooth(gyro[ax], 101)) ** 2 for ax in "xyz"))
     hprms = np.sqrt(np.convolve(hp ** 2, np.ones(100) / 100, mode="same"))
     valid = ~np.isnan(gspeed)
-    rowing = valid & (gspeed >= 1.0)
-    still = valid & ~rowing
-    thr = 2.0
-    gate = hprms > thr
-    print("-- gate: hprms > %.1f dps vs GPS >= 1 m/s: agree %.1f%% of valid time;" % (
-        thr, 100 * (gate == (gspeed >= 1.0))[valid].mean()))
-    print("   rowing&gyro-quiet %.1f%% of rowing; still&gyro-active %.1f%% of still;" % (
-        100 * (rowing & ~gate).sum() / max(1, rowing.sum()),
-        100 * (still & gate).sum() / max(1, still.sum())))
-    print("   hprms median: rowing %.2f dps, still %.2f dps" % (
-        np.median(hprms[rowing]), np.median(hprms[still])))
+    rowing = gspeed >= 1.0
+    print("-- rowing gate: 1 s RMS of high-passed gyro magnitude vs GPS >= 1 m/s --")
+    for thr in (1.5, 2.0, 2.5, 3.0):
+        gate = hprms > thr
+        print("  thr %.1f dps: agree %5.1f%%  still&gyro-active %5.1f%% of still  rowing&gyro-quiet %5.1f%% of rowing" % (
+            thr, 100 * (gate == rowing)[valid].mean(),
+            100 * (valid & ~rowing & gate).sum() / max(1, (valid & ~rowing).sum()),
+            100 * (valid & rowing & ~gate).sum() / max(1, (valid & rowing).sum())))
+    gate = hprms > 2.0
+    dis = valid & ~rowing & gate
+    quiet = valid & ~rowing & ~gate
+    print("  still&gyro-active vs still&gyro-quiet: hdop med %.2f vs %.2f, sats med %.0f vs %.0f (not a GPS-quality artifact)" % (
+        np.nanmedian(ghdop_t[dis]), np.nanmedian(ghdop_t[quiet]),
+        np.nanmedian(gsat_t[dis]), np.nanmedian(gsat_t[quiet])))
+    print("  hprms median: rowing %.2f dps, still %.2f dps" % (
+        np.median(hprms[valid & rowing]), np.median(hprms[valid & ~rowing])))
 
     if drive_sp:
-        print("-- per-phase pace: drive %.2f m/s (%.1f s/500m), recovery %.2f m/s (%.1f s/500m), n=%d" % (
+        print("-- per-phase pace (split at the accel catch dip): drive %.2f m/s (%.1f s/500m), recovery %.2f m/s (%.1f s/500m), n=%d" % (
             np.mean(drive_sp), 500 / np.mean(drive_sp),
             np.mean(rec_sp), 500 / np.mean(rec_sp), len(drive_sp)))
 
