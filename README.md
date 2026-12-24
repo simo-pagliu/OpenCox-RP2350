@@ -202,9 +202,10 @@ empty.
 | `fix_quality` | G | GPS fix quality (GGA) |
 | `course_deg` | G | course over ground, degrees |
 
-The detector recognises a catch by the sharp rise in the drive, so
+The detector recognises a stroke tick by the sharp rise in the drive, so
 `stroke_flag` sits about 1 s after the deceleration of the catch itself, by
-the same amount on every stroke.
+the same amount on every stroke. The flag is a periodic tick for SPM, not
+the blade entry: the catch is the accel dip, the exit is the gyro spike.
 
 ## Code layout
 

@@ -83,7 +83,8 @@ def log_accel_row(uptime_ms, accel, gyro, stroke_flag):
     """Build a raw IMU sample row.
 
     Carries only what the sample itself measured. stroke_flag marks the
-    sample on which the SPM detector completed a catch.
+    sample on which the SPM detector completed a stroke tick (the flag sits
+    at the drive/exit edge of the cycle, not at the blade entry).
     """
     row = _blank_row("A", uptime_ms)
     for i, axis in enumerate(("x", "y", "z")):
