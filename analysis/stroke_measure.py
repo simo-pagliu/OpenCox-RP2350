@@ -10,8 +10,10 @@ measurement can be checked by eye against the log's A rows:
   exit_*_ms        exit transient: fore-aft accel above (peak - EXIT_BAND_G)
                    around the drive peak at the window end (the flag ~ finish)
   drive_*_ms       drive = catch dip to window end
-  shape_00..24     fore-aft accel at 0,4,...,100% of the drive, normalised
-                   by the drive's peak |accel| (same curve the WebUI plots)
+  shape_00..24     fore-aft accel at 0,4,...,100% of the whole stroke (catch
+                   dip to the next stroke's catch dip = drive + recovery),
+                   normalised by the stroke's peak |accel| (same curve the
+                   WebUI plots)
 
 Usage:
     py analysis/stroke_measure.py [rowing_log007.csv ...]
@@ -63,6 +65,8 @@ def measure(path):
 
     catch_idx = np.where(flag == 1)[0]
     tc = t[catch_idx]
+    sm = smooth(fa)  # globally smoothed fore-aft accel, for the whole-stroke shapes
+    windows = []
     rows = []
     for k in range(len(catch_idx) - 1):
         i0, i1 = catch_idx[k], catch_idx[k + 1]
@@ -93,11 +97,6 @@ def measure(path):
         while hi2 < n - 1 and fas[hi2] > fas[pk] - EXIT_BAND_G:
             hi2 += 1
 
-        drive = fas[dip:]
-        peak = np.max(np.abs(drive)) + 1e-9
-        grid = np.linspace(0, len(drive) - 1, SHAPE_POINTS)
-        shape = [float(np.interp(g, np.arange(len(drive)), drive) / peak) for g in grid]
-
         row = {
             "stroke_idx": len(rows),
             "flag_ms": int(seg_t[0]),
@@ -112,9 +111,29 @@ def measure(path):
             "drive_end_ms": int(seg_t[-1]),
             "drive_duration_ms": int(seg_t[-1] - seg_t[dip]),
         }
-        for i, v in enumerate(shape):
-            row["shape_%02d" % i] = round(v, 4)
+        windows.append((k, i0, dip))
         rows.append(row)
+
+    # Whole-stroke shape: this stroke's catch dip to the next stroke's catch
+    # dip (drive + recovery), from the globally smoothed signal, detrended
+    # per stroke and normalised by the stroke's peak |accel| (the drive
+    # peak — the recovery sits near zero). Strokes whose successor window was
+    # dropped (gap outside the stroke limits) get no shape.
+    for r in range(len(windows) - 1):
+        k, i0, dip = windows[r]
+        k2, j0, dip2 = windows[r + 1]
+        if k2 != k + 1:
+            continue
+        c0, c1 = i0 + dip, j0 + dip2
+        if c1 <= c0:
+            continue
+        seg = sm[c0:c1 + 1]
+        seg = seg - np.median(seg)
+        peak = np.max(np.abs(seg)) + 1e-9
+        grid = np.linspace(0, len(seg) - 1, SHAPE_POINTS)
+        shape = [float(np.interp(g, np.arange(len(seg)), seg) / peak) for g in grid]
+        for i, v in enumerate(shape):
+            rows[r]["shape_%02d" % i] = round(v, 4)
     return rows
 
 
